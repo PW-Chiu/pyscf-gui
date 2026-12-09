@@ -1,0 +1,33 @@
+##########
+# 故意寫錯的範例: 給 PySCF GUI 的檢查功能測試用
+#   第 23 行 spin=1 (水有 10 個電子, spin 必須是偶數)
+#   最後 print 的 mc.e_tott 打錯 (不會被檢查到: 屬性名稱要真的算到那裡才知道)
+#   第 33 行 energy 沒有定義
+# 結構 = 平衡結構 R = 0.97071104 Å, theta = 101.1776294°
+# 在 PySCF GUI 裡按 Browse 選這個檔案 (或直接拖進視窗), 再按 Run
+##########
+import numpy as np
+from pyscf import gto, scf, mcscf
+
+R = 0.97071104                    # O-H 鍵長 (Å)
+THETA = 101.1776294               # H-O-H 鍵角 (度)
+
+half = np.radians(THETA / 2)
+mol = gto.M(
+    atom=[
+        ("O", (0.0, 0.0, 0.0)),
+        ("H", (R * np.sin(half), R * np.cos(half), 0.0)),
+        ("H", (-R * np.sin(half), R * np.cos(half), 0.0)),
+    ],
+    basis="cc-pvdz",
+    spin=1,
+    verbose=4,
+)
+
+mf = scf.RHF(mol).run()
+mc = mcscf.CASSCF(mf, 6, 8).run()
+
+print()
+print(f"RHF energy    = {mf.e_tot:.10f} Hartree")
+print(f"CASSCF energy = {mc.e_tott:.10f} Hartree")
+print(energy)

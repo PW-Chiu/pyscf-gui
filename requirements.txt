@@ -1,0 +1,5 @@
+pyscf
+numpy
+matplotlib
+pyflakes
+tkinterdnd2

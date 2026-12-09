@@ -1,0 +1,28 @@
+##########
+# 範例輸入檔: 水分子的單點能量 (RHF 和 CASSCF(8,6), cc-pVDZ)
+# 結構 = 平衡結構 R = 0.97071104 Å, theta = 101.1776294°
+# 在 PySCF GUI 裡按 Browse 選這個檔案 (或直接拖進視窗), 再按 Run
+##########
+import numpy as np
+from pyscf import gto, scf, mcscf
+
+R = 0.97071104                    # O-H 鍵長 (Å)
+THETA = 101.1776294               # H-O-H 鍵角 (度)
+
+half = np.radians(THETA / 2)
+mol = gto.M(
+    atom=[
+        ("O", (0.0, 0.0, 0.0)),
+        ("H", (R * np.sin(half), R * np.cos(half), 0.0)),
+        ("H", (-R * np.sin(half), R * np.cos(half), 0.0)),
+    ],
+    basis="cc-pvdz",
+    verbose=4,
+)
+
+mf = scf.RHF(mol).run()
+mc = mcscf.CASSCF(mf, 6, 8).run()
+
+print()
+print(f"RHF energy    = {mf.e_tot:.10f} Hartree")
+print(f"CASSCF energy = {mc.e_tot:.10f} Hartree")

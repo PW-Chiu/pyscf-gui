@@ -1,0 +1,98 @@
+##########
+# PySCF 輸入檔: 掃描 (scan), HF, 共 9 個點
+# 第一段 分子 要自己改 (標了 <-- 的地方); 第二段、第三段是 New file 時勾選產生的
+##########
+import itertools
+from pathlib import Path
+
+import numpy as np
+from pyscf import gto, scf
+
+NAME = Path(__file__).stem      # 輸入檔名 (不含副檔名), 存檔時用
+
+
+# 第一段  分子 (掃描的寫法請看 Molecule guide)
+
+#掃描的變數: np.linspace(起點, 終點, 點數); 點數 = 1 就是固定不動  <--
+SCAN = {
+    "R1": np.linspace(0.8, 1.2, 9),
+    "R2": np.linspace(0.97, 0.97, 1),      # 固定
+    "THETA": np.linspace(104.5, 104.5, 1),      # 固定
+}
+
+
+#給一組變數的值, 建立這個結構的分子  <--
+#範例是水分子: R1、R2 = 兩個 O-H 鍵長 (Å), THETA = H-O-H 鍵角 (度)
+#換成自己的分子時: 改 atom 裡的座標怎麼用變數算出來
+def build_molecule(R1, R2, THETA):
+    half = np.radians(THETA / 2)
+    return gto.M(
+        atom=[("O", (0.0, 0.0, 0.0)),
+              ("H", ( R1 * np.sin(half), R1 * np.cos(half), 0.0)),
+              ("H", (-R2 * np.sin(half), R2 * np.cos(half), 0.0))],
+        unit="Angstrom",      # 座標單位: "Angstrom" 或 "Bohr"
+        basis="cc-pvdz",      # 基底  <--
+        charge=0,             # 總電荷  <--
+        spin=0,               # 未成對電子數 = 2S (不是 2S+1)  <--
+        symmetry=False,       # 掃描時建議 False (結構一變, 對稱性也會變)
+        verbose=0,            # 掃描時建議 0, 不然每一點都會印一大段
+    )
+
+
+# 第二段  計算方法 (每一個結構都做一次)
+
+#prev = 上一個結構的結果 (第一點是 None), 拿來當這一點的起始猜測:
+#       收斂比較快, 也比較不會跳到另一個解
+def calculate(mol, prev):
+    mf = scf.RHF(mol)          # RHF = 閉殼層
+    mf.kernel(dm0=prev["mf"].make_rdm1() if prev else None)
+    result = {"mol": mol, "mf": mf, "converged": mf.converged}
+    result["energy"] = mf.e_tot
+    result["dm"] = mf.make_rdm1()
+    return result
+
+
+# 第三段  掃描 + 結果
+
+#所有變數值的組合 (多個變數時: 最後一個變數變得最快)
+names = list(SCAN)
+points = list(itertools.product(*SCAN.values()))
+print(f"Scan: {len(points)} points")
+
+#每算完一點就寫一行到 輸入檔名_scan.csv (逗號分隔, 第一行 # 開頭是欄位名稱)
+#中途停掉的話, 已經算完的點也會留下來
+table = open(f"{NAME}_scan.csv", "w")
+trajectory = open(f"{NAME}_scan.xyz", "w")     # 每一點的結構 (多個結構的 xyz 檔)
+prev = None
+for n, values in enumerate(points, start=1):
+    mol = build_molecule(*values)
+    result = calculate(mol, prev)
+    energy = result["energy"]
+
+    #這一點要存的欄位
+    row = dict(zip(names, values))
+    row["E (Hartree)"] = energy
+    row["converged"] = int(result["converged"])   # 1 = 收斂, 0 = 沒收斂
+
+    if n == 1:
+        table.write("# " + ", ".join(row) + "\n")
+    table.write(", ".join(f"{v:.10f}" if isinstance(v, float) else str(v) for v in row.values()) + "\n")
+    table.flush()
+
+    #結構 (Å); 註解行寫變數的值和能量
+    xyz = mol.atom_coords(unit="Angstrom")
+    trajectory.write(f"{mol.natm}\n")
+    trajectory.write(", ".join(f"{k} = {v:.6f}" for k, v in zip(names, values)) + f", E = {energy:.10f} Hartree\n")
+    for i in range(mol.natm):
+        trajectory.write(f"{mol.atom_symbol(i):<3} {xyz[i, 0]:14.8f} {xyz[i, 1]:14.8f} {xyz[i, 2]:14.8f}\n")
+    trajectory.flush()
+
+    shown = ", ".join(f"{k} = {v:.4f}" for k, v in zip(names, values))
+    note = "" if result["converged"] else "   (NOT converged)"
+    print(f"[{n}/{len(points)}]  {shown}   E = {energy:.10f} Hartree{note}", flush=True)
+    prev = result
+
+table.close()
+print(f"Saved {NAME}_scan.csv")
+trajectory.close()
+print(f"Saved {NAME}_scan.xyz")

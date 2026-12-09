@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# 每台電腦自己的設定 (上次的資料夾、勾選)
+pyscf_gui_config.json
+
+# 計算的輸出
+*.out
+*.chk
+*.molden
+*_scan.csv
+*_scan.xyz
+*_energy.txt
