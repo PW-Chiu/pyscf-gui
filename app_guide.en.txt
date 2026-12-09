@@ -1,0 +1,280 @@
+PySCF GUI - App guide
+================================================================
+
+Contents
+    1. The window
+    2. Writing a new calculation (the usual way)
+    2a. Picking a molecule from the periodic table
+    2b. Pasting coordinates (e.g. from Avogadro)
+    3. Running an existing input file
+    4. Reading the input check
+    5. 3D molecule preview
+    6. While it runs: output and progress bar
+    7. When it is done: output files
+    8. Keyboard shortcuts
+    9. FAQ
+
+
+1. The window
+----------------------------------------------------------------
+Top two rows
+    Input file      The input file that is open ("new file, not saved yet" before the first save)
+    New file        Start a new input file (built with checkboxes)
+    Molecule guide  How to write molecules and scans
+    Browse...       Open an existing input file (.inp or .py)
+    Save / Save as  Save (Ctrl+S)
+    Output folder   Where the results go:
+                      Same as input file = the folder of the input file
+                      Custom = a folder you choose (press Browse... on the right)
+
+Button row
+    Run                 Start the calculation
+    Stop                Stop the calculation
+    Check input         Check the input file again
+    Open output folder  Open the output folder
+    Language            Switch the interface language (English / 中文); applied at once and remembered
+    App guide           Open this guide (F1)
+    Clear output        Clear the Output tab
+    Save output as...   Save the text of the Output tab to a file
+
+Tabs in the middle
+    Input   Top left: the input file (edit it directly; line numbers on the left)
+            Bottom left: results of the automatic check
+            Right: 3D molecule preview
+    Output  Output of the calculation (shown automatically after Run)
+
+Bottom
+    Status bar: the Python and PySCF version found, check results, calculation progress
+    Progress bar: moves only while a calculation runs
+
+Language
+    - The interface and both guides (App guide, Molecule guide) come in English and Chinese
+    - Input files made by New file always have Chinese comments, whatever the interface language
+    - On the first start, Chinese Windows gets Chinese, everything else gets English
+
+
+2. Writing a new calculation (the usual way)
+----------------------------------------------------------------
+Step 1  Press New file; a dialog with checkboxes opens
+Step 2  "1. Molecule"
+          - Press Periodic table ... to pick a molecule (see 2a), or
+            Paste coordinates ... to paste coordinates of a molecule you drew (see 2b);
+            otherwise a water molecule is used as an example that you edit yourself
+          - For a scan choose Scan and fill in the scan variables:
+              name (e.g. R1), start, end, number of points
+              Points = 1 means the variable is fixed
+              the total number of points is shown on the right
+          - For one structure choose Single structure
+Step 3  "2. Method": choose the method
+          HF / DFT / MP2 / CCSD / CCSD(T) / CASSCF
+          Reference: Restricted for ordinary molecules; Unrestricted or Restricted open shell
+          when there are unpaired electrons
+          DFT needs a functional; CASSCF needs the numbers of active orbitals and electrons
+Step 4  "3. Results": tick what to print or save
+Step 5  Press Create; the input file appears in the editor
+Step 6  Edit the molecule in the first part (the lines marked <--)
+          The example is water; for your own molecule see the Molecule guide
+          (if you picked a molecule or pasted coordinates, coordinates, charge and spin are
+          already filled in)
+Step 7  Look at the check results (bottom left) and the 3D preview (right)
+Step 8  Check the output folder
+Step 9  Press Run
+          If the file has not been saved yet, you are asked for a file name (.inp)
+Step 10 Watch the Output tab and the progress bar until it finishes
+
+
+2a. Picking a molecule from the periodic table
+----------------------------------------------------------------
+In the New file dialog press Periodic table ...
+
+Choosing elements
+    - Left-click an element = add one atom, right-click = remove one (chosen elements turn blue)
+    - The formula and electron count are shown above, e.g. C2H6O (26 electrons when neutral)
+    - Clear removes everything; with nothing chosen, all built-in molecules are listed
+
+Candidate list
+    - The elements alone do not tell which molecule you mean (C2H6O is ethanol or
+      dimethyl ether), so the possible molecules are listed for you to choose
+    - ★ = exactly the same numbers of atoms; rows without ★ have the same elements
+      but different numbers of atoms
+    - Choosing a single atom (e.g. one Fe) lists the single atom
+    - The "Geometry from" column:
+        Built-in: experimental geometry    experimental equilibrium structure
+        Built-in: typical bond lengths     built from typical bond lengths and angles;
+                                           optimize it first if you need accuracy
+        PubChem CID ...                    3D structure from PubChem (force field); optimize first
+    - Search PubChem (internet): when the built-in list has nothing, search PubChem by formula;
+      results are added to the list and the 3D structure is downloaded when you click a row
+    - Some PubChem results have no 3D structure (salts, mixtures) and cannot be used
+
+Right side
+    - 3D preview to check that it is the molecule you want
+    - Charge: total charge; changing it re-guesses the spin
+    - Spin (2S): number of unpaired electrons
+        built-in molecules: the known ground state (e.g. O2 is a triplet, spin = 2)
+        single atoms: Hund's rule
+        others: even number of electrons -> 0, odd -> 1 (the lowest possible);
+        check the literature if you are not sure about the ground state
+      Use this molecule is disabled when the electron count and the spin do not match
+      (e.g. 10 electrons and spin 1)
+
+Press Use this molecule (or double-click the row) to go back to the New file dialog
+    - The chosen molecule is shown at the top
+    - When the spin is not 0, the reference is set to Unrestricted
+      (Restricted open shell for CASSCF)
+    - For a scan, choose the bond length or angle in the first column (Bond / angle), e.g.
+          R(O1-H2)      bond length O1-H2 (Å)
+          A(H2-O1-H3)   angle H2-O1-H3 (degree)
+      The variable name, start, end and points are filled in (bond: current value -0.2 to
+      +0.6 Å; angle: ±20 degrees; 9 points); change them as you like
+    - Atoms are numbered from 1, the same as the labels in the 3D preview
+    - Changing a bond length moves everything on the far side of the bond;
+      changing an angle rotates around the middle atom
+    - Back to the water example: drop the chosen molecule and use the water example
+    - With atoms heavier than Kr (Z > 36), the basis is def2-SVP with an effective core
+      potential (ECP)
+
+
+2b. Pasting coordinates (e.g. from Avogadro)
+----------------------------------------------------------------
+Useful for: molecules you drew in Avogadro, coordinates from papers or other programs
+
+Step 1  Draw the molecule in Avogadro (optimizing it there first is a good idea)
+Step 2  Copy the coordinates
+          e.g. the coordinate editor in Avogadro 2's Build menu (Atomic Coordinate Editor):
+          select all (Ctrl+A) and copy (Ctrl+C); or save an .xyz file, open it in Notepad
+          and copy
+Step 3  In the New file dialog press Paste coordinates ... and press Ctrl+V in the box
+          (or press Paste from clipboard)
+Step 4  Check the structure in the 3D preview; the format and number of atoms read are
+        shown below the box
+Step 5  Optionally give a name (empty = the formula), and change the charge and spin
+Step 6  Press Use this molecule; continue as in 2a (choose bonds / angles to scan, Create)
+
+Formats understood (detected automatically)
+    Cartesian (one atom per line):
+        O   0.000   0.000   0.118          element x y z (most common; the first two
+                                           lines of an xyz file may be included)
+        O1  0.000   0.000   0.118          element with a number (Avogadro labels)
+        O, 0.000, 0.000, 0.118             commas are fine too
+        8   0.000   0.000   0.118          atomic number x y z
+        O 8.0 0.000 0.000 0.118            GAMESS (element, atomic number, x y z)
+        O 0.000 1 0.000 1 0.118 1          MOPAC (a 0 / 1 flag after each coordinate)
+        $coord ... $end                    Turbomole (read as Bohr)
+    Z-matrix (internal coordinates):
+        O                                  atom 1: element only
+        H 1 0.9572                         atom 2: bonded to atom 1, bond length
+        H 1 0.9572 2 104.52                atom 3: bond length + angle with atom 2
+        C 1 1.5 2 109.5 3 120.0            atom 4 on: bond length + angle + dihedral
+      - Reference atoms can be numbers (from 1) or labels (e.g. O1)
+      - Values can be variable names defined after the atoms: B1 0.9572 or B1 = 0.9572
+        (a Gaussian "Variables:" line may be included)
+      - X = dummy atom (only used for placing other atoms; removed at the end)
+    - Unit: Å by default; choose Unit: Bohr for coordinates in Bohr
+    - Text after # or ! is a comment; blank lines are ignored
+
+When it cannot be read
+    - A red message below the box tells which line is wrong, e.g.
+      "Line 2: variable 'B1' has no value." (the Z-matrix uses a variable whose value
+      was not pasted)
+    - If two atoms are closer than 0.4 Å you are warned: the unit is probably wrong
+
+Notes
+    - A Z-matrix is converted to Cartesian coordinates in the input file (same structure)
+    - The spin is guessed from the number of electrons (the lowest possible);
+      change Spin yourself for radicals, triplets, etc.
+
+
+3. Running an existing input file
+----------------------------------------------------------------
+- Drag the .inp file into the window, or press Browse...
+- It is checked and shown in 3D automatically
+- Edit it directly in the editor; Run saves it first
+- An input file is an ordinary PySCF Python script, so your own scripts work too
+
+
+4. Reading the input check
+----------------------------------------------------------------
+The check runs when you open a file or stop typing for 1.5 s. Results are at the bottom left:
+    green   Check passed / Molecule OK   no problems; the molecule is described
+    red     error      must be fixed, or the calculation will fail
+    yellow  warning    may be left (e.g. an import that is not used)
+- Click a message to jump to its line; lines with errors are shown in red
+- The check only runs until the first molecule is built and computes no energy, so it is fast
+- Not caught: mistakes in code that runs after the molecule is built (e.g. mc.e_tott);
+  they show up only when the calculation reaches that line
+- If the check found errors, Run asks whether to run anyway
+- Error messages from PySCF and Python themselves (e.g. BasisNotFoundError) are shown as they are
+
+
+5. 3D molecule preview
+----------------------------------------------------------------
+- Shows the molecule built during the check; for scans, the first scan point
+  (the title says "first scan point")
+- Drag with the mouse: rotate
+- Reset view: back to the original angle
+- Labels: show / hide atom labels (e.g. O1, H2)
+- Bonds are drawn from the distances between atoms
+- When the input has errors, the last valid structure stays (the title says so)
+
+
+6. While it runs: output and progress bar
+----------------------------------------------------------------
+- The Output tab shows the output as it comes
+- Scan: the progress bar shows the current point, e.g. "Point 3 / 9", and the estimated
+        time left (from the average time per finished point)
+- Single structure: the time cannot be known, so the bar moves back and forth
+- The status bar shows the time used so far
+- Stop ends the calculation; finished scan points stay in the csv file
+- For a progress bar in your own scan scripts, print one line per finished point:
+      print(f"[{n}/{total}] ...")
+  e.g. print(f"[{n}/{len(points)}]  E = {energy}")
+
+
+7. When it is done: output files
+----------------------------------------------------------------
+All in the output folder, named after the input file:
+    name.out              everything in the Output tab (always written, also when stopped)
+    name_scan.csv         scan results, one line per point, comma separated,
+                          the first line (starting with #) has the column names;
+                          last column converged: 1 = converged, 0 = not converged
+    name_scan.xyz         structure of every scan point (if Geometry is ticked)
+    name_energy.txt       energy of a single structure (if ticked)
+    name.xyz              geometry of a single structure (if ticked)
+    name.molden           orbitals, open with Jmol / Avogadro (if ticked)
+    name.chk              checkpoint for restarting later (if ticked)
+Note: running the same input again overwrites these files. Rename the input file to keep them.
+
+
+8. Keyboard shortcuts
+----------------------------------------------------------------
+    Ctrl+S    save
+    Ctrl+Z    undo (editor)
+    Ctrl+Y    redo (editor)
+    Tab       insert 4 spaces in the editor
+    F1        open this guide
+
+
+9. FAQ
+----------------------------------------------------------------
+Q: The status bar says "No Python with PySCF found"
+A: Run  pip install pyscf  in a terminal and restart the app.
+
+Q: Nothing happens when I press Run
+A: The check may still be running; the calculation starts when it finishes. Or the output
+   folder is set to Custom but no folder is given.
+
+Q: converged is 0 in the csv
+A: That point did not converge, so its energy is not reliable. Use smaller steps between
+   scan points, or a different starting point.
+
+Q: The calculation takes very long
+A: The number of points is the product of all variables' points: 3 variables with 10 points
+   each make 1000 points. Test with fewer points and a small basis (e.g. sto-3g) first.
+
+Q: My input reads another file (e.g. .xyz)
+A: Use the full path, e.g. r"E:\data\water.xyz". The working folder during the calculation is
+   the output folder, which is not always the folder of the input file.
+
+Q: Are Chinese (non-ASCII) comments a problem?
+A: No, input files can contain them.

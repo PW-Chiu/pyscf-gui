@@ -52,10 +52,12 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import i18n                                # 介面的語言 (英文 / 中文)
+from i18n import tr
 import input_builder                       # 依照勾選寫出輸入檔 (同一個資料夾的 input_builder.py)
 from molecule_view import MoleculeView     # 3D 分子預覽 (同一個資料夾的 molecule_view.py)
 import molecule_library                    # 元素、內建分子庫、鍵長 / 鍵角 (molecule_library.py)
-from molecule_picker import MoleculePicker, PasteCoordinates  # 週期表選分子 / 貼上座標 (molecule_picker.py)
+from molecule_picker import MoleculePicker, PasteCoordinates, source_text  # 週期表選分子 / 貼上座標 (molecule_picker.py)
 
 #拖放檔案的套件; 沒有安裝的話介面照樣能用, 只是不能拖放
 try:
@@ -66,8 +68,9 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "pyscf_gui_config.json"
 CHECK_SCRIPT = HERE / "check_input.py"
-GUIDE_FILE = HERE / "molecule_guide.txt"                      # 分子怎麼寫的教材
-APP_GUIDE_FILE = HERE / "app_guide.txt"                        # App 的使用指南
+#教材和指南: 中文 xxx.txt, 英文 xxx.en.txt
+GUIDE_FILES = {"zh": HERE / "molecule_guide.txt", "en": HERE / "molecule_guide.en.txt"}       # 分子怎麼寫的教材
+APP_GUIDE_FILES = {"zh": HERE / "app_guide.txt", "en": HERE / "app_guide.en.txt"}             # App 的使用指南
 PROGRESS_LINE = re.compile(r"^\s*\[(\d+)\s*/\s*(\d+)\]")       # 輸出裡的 "[3/9] ..." = 第 3 點, 共 9 點 (進度條用)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)       # 子程序不要跳出黑色視窗
 
@@ -82,6 +85,7 @@ def child_env():
     env["PYTHONUNBUFFERED"] = "1"         # 輸出不要累積, 一印就送出來
     env["PYTHONIOENCODING"] = "utf-8"     # 中文輸出不會變成亂碼或出錯
     env["PYTHONUTF8"] = "1"               # 讀檔預設用 UTF-8 (PySCF verbose>=4 會讀輸入檔本身, 中文註解在 cp950 下會出錯)
+    env["PYSCF_GUI_LANG"] = i18n.language()   # 檢查輸入檔的訊息用同樣的語言
     return env
 
 
@@ -269,6 +273,13 @@ class PySCFGui:
         self.python = None
         self.saved_text = ""                # 上次存檔 (或開檔) 時的內容, 用來判斷有沒有改過
         self._check_timer = None            # 打字停下來後自動檢查的計時器
+        self._texts = []                    # (元件, 英文) 換語言時重設文字
+        self._status = ("", {})             # 狀態列的 (英文, 參數), 換語言時重新翻譯
+        self._progress_text = ("", {})      # 進度文字的 (英文, 參數)
+        self._script_label = ("(no file)", {})   # 沒有檔名時輸入檔欄位的 (英文, 參數)
+
+        #語言: 上次選的 (設定檔) > settings["language"] > Windows 的顯示語言
+        i18n.set_language(self.config.get("language") or settings.get("language") or i18n.system_language())
 
         root.title("PySCF GUI")
         root.geometry(settings["window_size"])
@@ -279,46 +290,54 @@ class PySCFGui:
         top.columnconfigure(1, weight=1)
 
         #第一行: 輸入檔 + 新檔 / 開檔 / 存檔
-        ttk.Label(top, text="Input file:").grid(row=0, column=0, sticky="w")
-        self.script_var = tk.StringVar(value="(no file)")
+        self._t(ttk.Label(top), "Input file:").grid(row=0, column=0, sticky="w")
+        self.script_var = tk.StringVar(value=tr("(no file)"))
         ttk.Entry(top, textvariable=self.script_var, state="readonly").grid(
             row=0, column=1, sticky="ew", padx=4)
         file_buttons = ttk.Frame(top)
         file_buttons.grid(row=0, column=2, sticky="w")
-        ttk.Button(file_buttons, text="New file", command=self.new_file).pack(side="left")
-        ttk.Button(file_buttons, text="Molecule guide", command=self.show_guide).pack(side="left", padx=(4, 0))
-        ttk.Button(file_buttons, text="Browse...", command=self.choose_script).pack(side="left", padx=4)
-        ttk.Button(file_buttons, text="Save", command=self.save).pack(side="left")
-        ttk.Button(file_buttons, text="Save as...", command=self.save_as).pack(side="left", padx=(4, 0))
+        self._t(ttk.Button(file_buttons, command=self.new_file), "New file").pack(side="left")
+        self._t(ttk.Button(file_buttons, command=self.show_guide), "Molecule guide").pack(side="left", padx=(4, 0))
+        self._t(ttk.Button(file_buttons, command=self.choose_script), "Browse...").pack(side="left", padx=4)
+        self._t(ttk.Button(file_buttons, command=self.save), "Save").pack(side="left")
+        self._t(ttk.Button(file_buttons, command=self.save_as), "Save as...").pack(side="left", padx=(4, 0))
 
         #第二行: 輸出資料夾 (和輸入檔同一個 / 自己指定)
-        ttk.Label(top, text="Output folder:").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        self._t(ttk.Label(top), "Output folder:").grid(row=1, column=0, sticky="w", pady=(6, 0))
         out_row = ttk.Frame(top)
         out_row.grid(row=1, column=1, sticky="ew", padx=4, pady=(6, 0))
         out_row.columnconfigure(2, weight=1)
         self.output_mode = tk.StringVar(value=self.config.get("output_mode", settings["output_mode"]))
-        ttk.Radiobutton(out_row, text="Same as input file", value="same",
-                        variable=self.output_mode, command=self.output_mode_changed).grid(row=0, column=0)
-        ttk.Radiobutton(out_row, text="Custom:", value="custom",
-                        variable=self.output_mode, command=self.output_mode_changed).grid(row=0, column=1, padx=(10, 4))
+        self._t(ttk.Radiobutton(out_row, value="same", variable=self.output_mode,
+                                command=self.output_mode_changed), "Same as input file").grid(row=0, column=0)
+        self._t(ttk.Radiobutton(out_row, value="custom", variable=self.output_mode,
+                                command=self.output_mode_changed), "Custom:").grid(row=0, column=1, padx=(10, 4))
         self.output_var = tk.StringVar(value=self.config.get("output_folder", settings["output_folder"]))
         self.output_entry = ttk.Entry(out_row, textvariable=self.output_var)
         self.output_entry.grid(row=0, column=2, sticky="ew")
-        self.output_button = ttk.Button(top, text="Browse...", command=self.choose_output_folder)
+        self.output_button = self._t(ttk.Button(top, command=self.choose_output_folder), "Browse...")
         self.output_button.grid(row=1, column=2, sticky="w", pady=(6, 0))
 
         #按鈕列
         buttons = ttk.Frame(root, padding=(8, 0, 8, 8))
         buttons.pack(fill="x")
-        self.run_button = ttk.Button(buttons, text="Run", command=self.run, state="disabled")
+        self.run_button = self._t(ttk.Button(buttons, command=self.run, state="disabled"), "Run")
         self.run_button.pack(side="left")
-        self.stop_button = ttk.Button(buttons, text="Stop", command=self.stop, state="disabled")
+        self.stop_button = self._t(ttk.Button(buttons, command=self.stop, state="disabled"), "Stop")
         self.stop_button.pack(side="left", padx=4)
-        ttk.Button(buttons, text="Check input", command=self.start_check).pack(side="left")
-        ttk.Button(buttons, text="Open output folder", command=self.open_output_folder).pack(side="left", padx=4)
-        ttk.Button(buttons, text="Save output as...", command=self.save_output).pack(side="right")
-        ttk.Button(buttons, text="Clear output", command=self.clear_output).pack(side="right", padx=4)
-        ttk.Button(buttons, text="App guide", command=self.show_app_guide).pack(side="right", padx=(0, 16))
+        self._t(ttk.Button(buttons, command=self.start_check), "Check input").pack(side="left")
+        self._t(ttk.Button(buttons, command=self.open_output_folder), "Open output folder").pack(side="left", padx=4)
+        self._t(ttk.Button(buttons, command=self.save_output), "Save output as...").pack(side="right")
+        self._t(ttk.Button(buttons, command=self.clear_output), "Clear output").pack(side="right", padx=4)
+        self._t(ttk.Button(buttons, command=self.show_app_guide), "App guide").pack(side="right", padx=(0, 16))
+
+        #語言切換 (English / 中文), 選了馬上換, 並記在設定檔
+        self.language_box = ttk.Combobox(buttons, state="readonly", width=9,
+                                         values=list(i18n.LANGUAGES.values()))
+        self.language_box.set(i18n.LANGUAGES[i18n.language()])
+        self.language_box.bind("<<ComboboxSelected>>", lambda e: self.change_language())
+        self.language_box.pack(side="right", padx=(0, 16))
+        self._t(ttk.Label(buttons), "Language:").pack(side="right", padx=(0, 4))
 
         #中間: 兩個分頁
         #  Input : 左上是輸入檔編輯器 (左邊有行號), 左下是檢查結果, 右邊是 3D 分子預覽
@@ -328,7 +347,7 @@ class PySCFGui:
         self.tabs.pack(fill="both", expand=True, padx=8)
 
         input_side = ttk.PanedWindow(self.tabs, orient="horizontal")
-        self.tabs.add(input_side, text="Input")
+        self.tabs.add(input_side, text=tr("Input"))
         input_pane = ttk.PanedWindow(input_side, orient="vertical")
         input_side.add(input_pane, weight=3)
         self.preview = MoleculeView(input_side)
@@ -340,8 +359,8 @@ class PySCFGui:
         input_pane.add(check_frame, weight=1)
         self.check_tree = ttk.Treeview(check_frame, columns=("line", "message"),
                                        show="headings", height=5)
-        self.check_tree.heading("line", text="Line")
-        self.check_tree.heading("message", text="Check result")
+        self.check_tree.heading("line", text=tr("Line"))
+        self.check_tree.heading("message", text=tr("Check result"))
         self.check_tree.column("line", width=60, anchor="center", stretch=False)
         self.check_tree.column("message", width=900)
         self.check_tree.tag_configure("error", foreground="#c0392b")
@@ -353,12 +372,10 @@ class PySCFGui:
         self.check_tree.pack(side="left", fill="both", expand=True)
         check_scroll.pack(side="right", fill="y")
         self.check_tree.bind("<<TreeviewSelect>>", self.jump_to_line)
-        hint = ("Click New file to start a new input, or drag an input file (.inp) into this window."
-                if TkinterDnD else "Click New file to start a new input, or Browse... to open one.")
-        self.check_tree.insert("", "end", values=("", hint), tags=("info",))
+        self.show_hint()
 
         output_frame, self.output_text = self._make_text(self.tabs, mono)
-        self.tabs.add(output_frame, text="Output")
+        self.tabs.add(output_frame, text=tr("Output"))
         self.output_text.tag_configure("info", foreground="#1f5fbf")
         self.output_text.tag_configure("error", foreground="#c0392b")
 
@@ -367,7 +384,8 @@ class PySCFGui:
         #  其他: 不知道還要多久 -> 進度條來回跑, 表示還在算
         status_bar = ttk.Frame(root, padding=(8, 4))
         status_bar.pack(fill="x", side="bottom", before=self.tabs)   # 固定在最下面, 視窗變小時也不會被擠掉
-        self.status_var = tk.StringVar(value="Looking for Python with PySCF ...")
+        self.status_var = tk.StringVar()
+        self.set_status("Looking for Python with PySCF ...")
         ttk.Label(status_bar, textvariable=self.status_var, anchor="w").pack(side="left", fill="x", expand=True)
         self.progress = ttk.Progressbar(status_bar, length=320, maximum=100)
         self.progress.pack(side="right")
@@ -388,6 +406,72 @@ class PySCFGui:
 
         if settings["start_script"]:
             self.load_script(settings["start_script"])
+
+    #元件的文字用 tr(key) 設定, 並記下來 (換語言時重設)
+    def _t(self, widget, key):
+        widget.configure(text=tr(key))
+        self._texts.append((widget, key))
+        return widget
+
+    #狀態列 / 進度文字: 記下英文和參數, 換語言時可以重新翻譯
+    def set_status(self, key, **kwargs):
+        self._status = (key, kwargs)
+        self.status_var.set(tr(key, **kwargs) if key else "")
+
+    def set_progress(self, key, **kwargs):
+        self._progress_text = (key, kwargs)
+        self.progress_var.set(tr(key, **kwargs) if key else "")
+
+    #輸入檔欄位: 有檔名顯示路徑, 沒有的話顯示 (no file) / (new file, not saved yet)
+    def set_script_label(self, key=None):
+        if key:
+            self._script_label = (key, {})
+            self.script_var.set(tr(key))
+        else:
+            self._script_label = None
+            self.script_var.set(str(self.script_path))
+
+    #檢查結果的清單還沒有東西時的提示
+    def show_hint(self):
+        hint = ("Click New file to start a new input, or drag an input file (.inp) into this window."
+                if TkinterDnD else "Click New file to start a new input, or Browse... to open one.")
+        self.check_tree.delete(*self.check_tree.get_children())
+        self.check_tree.insert("", "end", values=("", tr(hint)), tags=("info",))
+
+    #切換語言: 主視窗的文字全部重設; 開著的指南視窗換成那個語言的版本
+    def change_language(self):
+        names = {v: k for k, v in i18n.LANGUAGES.items()}
+        code = names[self.language_box.get()]
+        if code == i18n.language():
+            return
+        i18n.set_language(code)
+        self.config["language"] = code
+        save_config(self.config)
+        for widget, key in self._texts:
+            widget.configure(text=tr(key))
+        self.tabs.tab(0, text=tr("Input"))
+        self.tabs.tab(1, text=tr("Output"))
+        self.check_tree.heading("line", text=tr("Line"))
+        self.check_tree.heading("message", text=tr("Check result"))
+        key, kwargs = self._status
+        self.set_status(key, **kwargs)
+        key, kwargs = self._progress_text
+        self.set_progress(key, **kwargs)
+        if self._script_label:
+            self.set_script_label(self._script_label[0])
+        self.update_title()
+        self.preview.retranslate()
+        #檢查結果用新的語言重新檢查 (訊息是檢查程式產生的)
+        if self.check is not None and self.python and self.editor_content().strip():
+            self.start_check()
+        elif not self.editor_content().strip():
+            self.show_hint()
+        for attr, title, files in [("_guide", "Molecule guide", GUIDE_FILES),
+                                   ("_app_guide", "App guide", APP_GUIDE_FILES)]:
+            window = getattr(self, attr, None)
+            if window is not None and window.winfo_exists():
+                window.destroy()
+                self._show_text_window(attr, title, files)
 
     #編輯器 = 左邊的行號欄 + 可以打字的文字框 + 捲軸
     #行號欄跟著文字框一起捲動 (文字框捲動時, 把同樣的位置告訴行號欄)
@@ -464,14 +548,13 @@ class PySCFGui:
                 return
             self.python, version = found["result"]
             if self.python:
-                self.status_var.set(f"Ready.  PySCF {version}  ({self.python})")
+                self.set_status("Ready.  PySCF {version}  ({python})", version=version, python=self.python)
                 self.run_button.configure(state="normal")
                 if self.editor_content().strip():
                     self.start_check()
             else:
-                self.status_var.set("No Python with PySCF found.")
-                messagebox.showerror("PySCF GUI", "No Python with PySCF found.\n"
-                                     "Install it with:  pip install pyscf")
+                self.set_status("No Python with PySCF found.")
+                messagebox.showerror("PySCF GUI", tr("No Python with PySCF found.\nInstall it with:  pip install pyscf"))
         wait()
 
     #編輯器裡現在的內容
@@ -483,7 +566,7 @@ class PySCFGui:
         return self.editor_content() != self.saved_text
 
     def update_title(self):
-        name = self.script_path.name if self.script_path else "Untitled"
+        name = self.script_path.name if self.script_path else tr("Untitled")
         mark = " *" if self.is_dirty() else ""
         self.root.title(f"PySCF GUI - {name}{mark}")
 
@@ -525,7 +608,7 @@ class PySCFGui:
     def confirm_discard(self):
         if not self.is_dirty():
             return True
-        answer = messagebox.askyesnocancel("PySCF GUI", "Save changes to the current input file?")
+        answer = messagebox.askyesnocancel("PySCF GUI", tr("Save changes to the current input file?"))
         if answer is None:
             return False
         if answer:
@@ -544,33 +627,34 @@ class PySCFGui:
         self.config["new_file_options"] = options          # 記住這次的勾選, 下次預設一樣
         save_config(self.config)
         self.script_path = None
-        self.script_var.set("(new file, not saved yet)")
+        self.set_script_label("(new file, not saved yet)")
         self.set_editor(input_builder.build_input(options), saved_text="")
 
     #分子的教材 (molecule_guide.txt), 開在另一個視窗, 可以邊看邊寫
     def show_guide(self):
-        self._show_text_window("_guide", "Molecule guide", GUIDE_FILE)
+        self._show_text_window("_guide", "Molecule guide", GUIDE_FILES)
 
     #App 的使用指南 (app_guide.txt)
     def show_app_guide(self):
-        self._show_text_window("_app_guide", "App guide", APP_GUIDE_FILE)
+        self._show_text_window("_app_guide", "App guide", APP_GUIDE_FILES)
 
-    #在另一個視窗顯示一個文字檔 (唯讀); 已經開著的話就拉到最上面, 不要開第二個
-    def _show_text_window(self, attr, title, path):
+    #在另一個視窗顯示一個文字檔 (唯讀, 現在語言的版本); 已經開著的話就拉到最上面, 不要開第二個
+    def _show_text_window(self, attr, title, files):
+        path = files[i18n.language()]
         window = getattr(self, attr, None)
         if window is not None and window.winfo_exists():
             window.lift()
             return
         window = tk.Toplevel(self.root)
         setattr(self, attr, window)
-        window.title(title)
+        window.title(tr(title))
         window.geometry("820x700")
         frame, text = self._make_text(window, ("Consolas", self.settings["font_size"]))
         frame.pack(fill="both", expand=True)
         try:
             content = path.read_text(encoding="utf-8")
         except OSError:
-            content = f"Cannot read {path}"
+            content = tr("Cannot read {path}", path=path)
         self._write(text, content)
 
     def choose_script(self):
@@ -578,8 +662,8 @@ class PySCFGui:
             return
         start = self.settings["input_folder"] or self.config.get("last_input_folder") or str(HERE)
         path = filedialog.askopenfilename(
-            title="Choose a PySCF input file", initialdir=start,
-            filetypes=[("PySCF input", "*.inp *.py"), ("All files", "*.*")])
+            title=tr("Choose a PySCF input file"), initialdir=start,
+            filetypes=[(tr("PySCF input"), "*.inp *.py"), (tr("All files"), "*.*")])
         if path:
             self.load_script(path)
 
@@ -592,7 +676,7 @@ class PySCFGui:
 
     def load_script(self, path):
         self.script_path = Path(path).resolve()
-        self.script_var.set(str(self.script_path))
+        self.set_script_label()
         text = self.script_path.read_text(encoding="utf-8", errors="replace")
         self.set_editor(text, saved_text=text)
         self.config["last_input_folder"] = str(self.script_path.parent)
@@ -606,11 +690,11 @@ class PySCFGui:
         try:
             self.script_path.write_text(text, encoding="utf-8")
         except OSError as error:
-            messagebox.showerror("PySCF GUI", f"Cannot save:\n{error}")
+            messagebox.showerror("PySCF GUI", tr("Cannot save:\n{error}", error=error))
             return False
         self.saved_text = text
         self.update_title()
-        self.status_var.set(f"Saved {self.script_path}")
+        self.set_status("Saved {path}", path=self.script_path)
         return True
 
     def save_as(self):
@@ -618,12 +702,12 @@ class PySCFGui:
                  self.config.get("last_input_folder") or str(HERE))
         name = self.script_path.name if self.script_path else "new_input.inp"
         path = filedialog.asksaveasfilename(
-            title="Save input file", initialdir=start, initialfile=name, defaultextension=".inp",
-            filetypes=[("PySCF input", "*.inp"), ("Python script", "*.py"), ("All files", "*.*")])
+            title=tr("Save input file"), initialdir=start, initialfile=name, defaultextension=".inp",
+            filetypes=[(tr("PySCF input"), "*.inp"), (tr("Python script"), "*.py"), (tr("All files"), "*.*")])
         if not path:
             return False
         self.script_path = Path(path).resolve()
-        self.script_var.set(str(self.script_path))
+        self.set_script_label()
         self.config["last_input_folder"] = str(self.script_path.parent)
         save_config(self.config)
         return self.save()
@@ -638,7 +722,7 @@ class PySCFGui:
         for tag in ["errline", "warnline", "jump"]:
             self.editor.tag_remove(tag, "1.0", "end")
         self.check_tree.delete(*self.check_tree.get_children())
-        self.check_tree.insert("", "end", values=("", "Checking input ..."), tags=("info",))
+        self.check_tree.insert("", "end", values=("", tr("Checking input ...")), tags=("info",))
         self.check = InputCheck(self.python, text, self.settings["check_timeout"])
         self.check.text = text
         self.check.then = then
@@ -661,11 +745,10 @@ class PySCFGui:
                 tag = "errline" if r["level"] == "error" else "warnline"
                 self.editor.tag_add(tag, f"{r['line']}.0", f"{r['line']}.0 lineend + 1c")
         if n_error == 0 and n_warning == 0:
-            summary = "Check passed: no errors."
+            self.set_status("Check passed: no errors.")
         else:
-            summary = f"Check: {n_error} error(s), {n_warning} warning(s)."
-        self.check_tree.insert("", 0, values=("", summary), tags=("error" if n_error else "ok",))
-        self.status_var.set(summary)
+            self.set_status("Check: {errors} error(s), {warnings} warning(s).", errors=n_error, warnings=n_warning)
+        self.check_tree.insert("", 0, values=("", self.status_var.get()), tags=("error" if n_error else "ok",))
         self.update_preview(check)
         if check.then:
             check.then()
@@ -675,14 +758,14 @@ class PySCFGui:
     def update_preview(self, check):
         found = [r for r in check.results if r.get("atoms")]
         if found:
-            formula = found[0]["message"].split(":", 1)[1].split(",")[0].strip()
-            where = "  (first scan point)" if "def build_molecule" in check.text else ""
+            formula = found[0].get("formula", "")
+            where = tr("  (first scan point)") if "def build_molecule" in check.text else ""
             self.preview.show(found[0]["atoms"], title=f"{formula}{where}")
+            self._preview_formula = formula
         elif self.preview.atoms is not None:
-            title = self.preview.title_var.get().replace("  (last valid structure)", "")
-            self.preview.title_var.set(title + "  (last valid structure)")
+            self.preview.title_var.set(getattr(self, "_preview_formula", "") + tr("  (last valid structure)"))
         else:
-            self.preview.clear("Fix the errors to see the structure")
+            self.preview.clear(tr("Fix the errors to see the structure"))
 
     #點檢查結果 -> 編輯器跳到那一行
     def jump_to_line(self, event):
@@ -707,7 +790,7 @@ class PySCFGui:
         self.output_button.configure(state=state)
 
     def choose_output_folder(self):
-        path = filedialog.askdirectory(title="Choose output folder",
+        path = filedialog.askdirectory(title=tr("Choose output folder"),
                                        initialdir=self.output_var.get() or str(HERE))
         if path:
             self.output_var.set(str(Path(path)))
@@ -735,12 +818,12 @@ class PySCFGui:
     #按 Run: 先存檔 -> 確定檢查是最新的內容 -> 有錯的話先問 -> 開始計算
     def run(self):
         if not self.editor_content().strip():
-            messagebox.showwarning("PySCF GUI", "Open or write an input file first.")
+            messagebox.showwarning("PySCF GUI", tr("Open or write an input file first."))
             return
         if self.calculation and self.calculation.is_running():
             return
         if self.output_mode.get() == "custom" and not self.output_var.get().strip():
-            messagebox.showwarning("PySCF GUI", "Choose an output folder first.")
+            messagebox.showwarning("PySCF GUI", tr("Choose an output folder first."))
             return
         if (self.script_path is None or self.is_dirty()) and not self.save():
             return
@@ -751,14 +834,14 @@ class PySCFGui:
             self.start_check(then=self.run)
             return
         if any(r["level"] == "error" for r in self.check.results):
-            if not messagebox.askyesno("PySCF GUI", "The input check found errors.\nRun anyway?"):
+            if not messagebox.askyesno("PySCF GUI", tr("The input check found errors.\nRun anyway?")):
                 return
 
         folder = self.output_folder()
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as error:
-            messagebox.showerror("PySCF GUI", f"Cannot create output folder:\n{error}")
+            messagebox.showerror("PySCF GUI", tr("Cannot create output folder:\n{error}", error=error))
             return
         out_file = folder / (self.script_path.stem + ".out")
 
@@ -774,7 +857,7 @@ class PySCFGui:
         try:
             self.calculation.start(header)
         except OSError as error:
-            self._write(self.output_text, f"Cannot start: {error}\n", "error")
+            self._write(self.output_text, tr("Cannot start: {error}", error=error) + "\n", "error")
             return
 
         self.tabs.select(1)
@@ -783,7 +866,7 @@ class PySCFGui:
         self.progress_point = None                     # (第幾點, 總點數, 算完那一點時已經花的秒數)
         self.progress.configure(mode="indeterminate", value=0)
         self.progress.start(15)
-        self.progress_var.set("Calculating ...")
+        self.set_progress("Calculating ...")
         self.poll_output()
 
     #每隔一小段時間, 把 queue 裡的輸出搬到視窗上, 並更新經過時間
@@ -803,7 +886,7 @@ class PySCFGui:
                 self.output_text.see("end")
 
         if calc.is_running() or not calc.lines.empty():
-            self.status_var.set(f"Running {self.script_path.name} ...  {format_seconds(calc.elapsed())}")
+            self.set_status("Running {name} ...  {time}", name=self.script_path.name, time=format_seconds(calc.elapsed()))
             self.update_progress(calc)
             self.root.after(self.settings["refresh_ms"], self.poll_output)
         else:
@@ -814,27 +897,27 @@ class PySCFGui:
         code = calc.process.returncode
         used = format_seconds(calc.elapsed())
         if calc.stopped_by_user:
-            message, tag = f"Stopped by user after {used}.", "error"
+            message, tag = tr("Stopped by user after {time}.", time=used), "error"
         elif code == 0:
-            message, tag = f"Finished in {used}.", "info"
+            message, tag = tr("Finished in {time}.", time=used), "info"
         else:
-            message, tag = f"Failed (exit code {code}) after {used}.", "error"
+            message, tag = tr("Failed (exit code {code}) after {time}.", code=code, time=used), "error"
         calc.close(f"=== {message} ===\n")
         self._write(self.output_text, f"=== {message} ===\n=== Saved: {calc.out_file} ===\n\n", tag)
         self.output_text.see("end")
-        self.status_var.set(f"{message}  Output: {calc.out_file}")
+        self.set_status("{message}  Output: {path}", message=message, path=calc.out_file)
         self.run_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
         self.progress.stop()
         if code == 0 and not calc.stopped_by_user:
             self.progress.configure(mode="determinate", value=100)
-            self.progress_var.set("Done")
+            self.set_progress("Done")
         else:
             #失敗或中斷: 進度停在算到的地方
             self.progress.configure(mode="determinate",
                                     value=100 * self.progress_point[0] / self.progress_point[1]
                                     if self.progress_point else 0)
-            self.progress_var.set("Stopped" if calc.stopped_by_user else "Failed")
+            self.set_progress("Stopped" if calc.stopped_by_user else "Failed")
 
     #進度條: 有 "[n/N]" 的話顯示第幾點和估計剩下的時間 (用已算完的點的平均時間估計)
     def update_progress(self, calc):
@@ -846,10 +929,10 @@ class PySCFGui:
             self.progress.configure(mode="determinate")
         self.progress.configure(value=100 * n / max(total, 1))
         if n >= total:
-            self.progress_var.set(f"Point {n} / {total}")
+            self.set_progress("Point {n} / {total}", n=n, total=total)
             return
         left = done_at / n * (total - n) - (calc.elapsed() - done_at)
-        self.progress_var.set(f"Point {n} / {total},  about {format_seconds(max(left, 0))} left")
+        self.set_progress("Point {n} / {total},  about {time} left", n=n, total=total, time=format_seconds(max(left, 0)))
 
     def stop(self):
         if self.calculation:
@@ -860,13 +943,13 @@ class PySCFGui:
 
     def save_output(self):
         name = (self.script_path.stem if self.script_path else "pyscf") + "_output.txt"
-        path = filedialog.asksaveasfilename(title="Save output", initialfile=name, defaultextension=".txt")
+        path = filedialog.asksaveasfilename(title=tr("Save output"), initialfile=name, defaultextension=".txt")
         if path:
             Path(path).write_text(self.output_text.get("1.0", "end-1c"), encoding="utf-8")
 
     def on_close(self):
         if self.calculation and self.calculation.is_running():
-            if not messagebox.askyesno("PySCF GUI", "A calculation is running. Stop it and quit?"):
+            if not messagebox.askyesno("PySCF GUI", tr("A calculation is running. Stop it and quit?")):
                 return
             self.calculation.stop()
         elif not self.confirm_discard():
@@ -902,26 +985,26 @@ class NewFileDialog(tk.Toplevel):
     def __init__(self, parent, options, on_create, show_guide):
         super().__init__(parent)
         self.on_create = on_create
-        self.title("New input file")
+        self.title(tr("New input file"))
         self.transient(parent)
         self.resizable(False, False)
         body = ttk.Frame(self, padding=12)
         body.pack(fill="both", expand=True)
 
         #1. 分子: 單一結構 / 掃描; 掃描時填變數名稱、起點、終點、點數 (最多 3 個變數)
-        box1 = ttk.LabelFrame(body, text=" 1. Molecule ", padding=8)
+        box1 = ttk.LabelFrame(body, text=tr(" 1. Molecule "), padding=8)
         box1.pack(fill="x")
         top1 = ttk.Frame(box1)
         top1.pack(fill="x")
         self.job = tk.StringVar(value=options["job"])
-        ttk.Radiobutton(top1, text="Scan", value="scan", variable=self.job,
+        ttk.Radiobutton(top1, text=tr("Scan"), value="scan", variable=self.job,
                         command=self.update_state).pack(side="left")
-        ttk.Radiobutton(top1, text="Single structure", value="single", variable=self.job,
+        ttk.Radiobutton(top1, text=tr("Single structure"), value="single", variable=self.job,
                         command=self.update_state).pack(side="left", padx=(14, 0))
-        ttk.Button(top1, text="Molecule guide", command=show_guide).pack(side="right")
-        ttk.Button(top1, text="Paste coordinates ...",
+        ttk.Button(top1, text=tr("Molecule guide"), command=show_guide).pack(side="right")
+        ttk.Button(top1, text=tr("Paste coordinates ..."),
                    command=lambda: self.pick_molecule(PasteCoordinates)).pack(side="right", padx=(6, 0))
-        ttk.Button(top1, text="Periodic table ...",
+        ttk.Button(top1, text=tr("Periodic table ..."),
                    command=lambda: self.pick_molecule(MoleculePicker)).pack(side="right", padx=(6, 0))
 
         #選了哪個分子 (None = 水分子範例, 自己在編輯區改)
@@ -930,14 +1013,14 @@ class NewFileDialog(tk.Toplevel):
         which.pack(fill="x", pady=(6, 0))
         self.molecule_label = ttk.Label(which, foreground="#1f5fbf")
         self.molecule_label.pack(side="left")
-        self.example_button = ttk.Button(which, text="Back to the water example",
+        self.example_button = ttk.Button(which, text=tr("Back to the water example"),
                                          command=lambda: self.set_molecule(None))
 
         #掃描的表格: 選了分子時, 第一欄選要掃描的鍵長 / 鍵角
         table = ttk.Frame(box1)
         table.pack(fill="x", pady=(8, 0))
         for col, text in enumerate(["Bond / angle", "Scan variable", "Start", "End", "Points"]):
-            ttk.Label(table, text=text).grid(row=0, column=col, sticky="w", padx=(0, 8))
+            ttk.Label(table, text=tr(text)).grid(row=0, column=col, sticky="w", padx=(0, 8))
         self.scan_vars = []
         self.scan_entries = []
         self.coord_boxes = []
@@ -961,12 +1044,10 @@ class NewFileDialog(tk.Toplevel):
         self.total_label.grid(row=1, column=5, sticky="w", padx=(8, 0))
         self.scan_note = ttk.Label(box1, foreground="#666666")
         self.scan_note.pack(anchor="w", pady=(6, 0))
-        self.single_note = ttk.Label(
-            box1, foreground="#666666",
-            text="Write the molecule yourself in the editor (a water molecule is put in as an example).")
+        self.single_note = ttk.Label(box1, foreground="#666666")
 
         #2. 計算方法
-        box2 = ttk.LabelFrame(body, text=" 2. Method ", padding=8)
+        box2 = ttk.LabelFrame(body, text=tr(" 2. Method "), padding=8)
         box2.pack(fill="x", pady=8)
         self.method = tk.StringVar(value=options["method"])
         methods = ttk.Frame(box2)
@@ -975,30 +1056,30 @@ class NewFileDialog(tk.Toplevel):
             ttk.Radiobutton(methods, text=m, value=m, variable=self.method,
                             command=self.update_state).pack(side="left", padx=(0, 14))
 
-        ttk.Label(box2, text="Reference:").grid(row=1, column=0, sticky="w", pady=(8, 0))
-        self.reference_names = input_builder.REFERENCES
+        ttk.Label(box2, text=tr("Reference:")).grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self.reference_names = {k: tr(v) for k, v in input_builder.REFERENCES.items()}
         self.reference = ttk.Combobox(box2, state="readonly", width=30,
                                       values=list(self.reference_names.values()))
         self.reference.set(self.reference_names[options["reference"]])
         self.reference.grid(row=1, column=1, sticky="w", pady=(8, 0), padx=4)
         self.reference.bind("<<ComboboxSelected>>", lambda e: self.update_state())
 
-        ttk.Label(box2, text="DFT functional:").grid(row=2, column=0, sticky="w", pady=(6, 0))
+        ttk.Label(box2, text=tr("DFT functional:")).grid(row=2, column=0, sticky="w", pady=(6, 0))
         self.xc = ttk.Combobox(box2, width=30, values=input_builder.FUNCTIONALS)
         self.xc.set(options["xc"])
         self.xc.grid(row=2, column=1, sticky="w", pady=(6, 0), padx=4)
 
-        ttk.Label(box2, text="CASSCF active orbitals:").grid(row=3, column=0, sticky="w", pady=(6, 0))
+        ttk.Label(box2, text=tr("CASSCF active orbitals:")).grid(row=3, column=0, sticky="w", pady=(6, 0))
         self.ncas = tk.IntVar(value=options["ncas"])
         self.ncas_box = ttk.Spinbox(box2, from_=1, to=30, width=6, textvariable=self.ncas)
         self.ncas_box.grid(row=3, column=1, sticky="w", pady=(6, 0), padx=4)
-        ttk.Label(box2, text="active electrons:").grid(row=3, column=2, sticky="e", pady=(6, 0))
+        ttk.Label(box2, text=tr("active electrons:")).grid(row=3, column=2, sticky="e", pady=(6, 0))
         self.nelecas = tk.IntVar(value=options["nelecas"])
         self.nelecas_box = ttk.Spinbox(box2, from_=1, to=30, width=6, textvariable=self.nelecas)
         self.nelecas_box.grid(row=3, column=3, sticky="w", pady=(6, 0), padx=4)
 
         #3. 結果
-        box3 = ttk.LabelFrame(body, text=" 3. Results ", padding=8)
+        box3 = ttk.LabelFrame(body, text=tr(" 3. Results "), padding=8)
         box3.pack(fill="x")
         self.checks = {}
         self.check_buttons = {}
@@ -1006,7 +1087,7 @@ class NewFileDialog(tk.Toplevel):
         self.print_label.grid(row=0, column=0, columnspan=2, sticky="w")
         for i, (key, text) in enumerate(self.PRINT_ITEMS):
             self.checks[key] = tk.BooleanVar(value=options[key])
-            button = ttk.Checkbutton(box3, text=text, variable=self.checks[key])
+            button = ttk.Checkbutton(box3, text=tr(text), variable=self.checks[key])
             button.grid(row=1 + i // 2, column=i % 2, sticky="w", padx=(12, 24), pady=1)
             self.check_buttons[key] = button
         row = 2 + (len(self.PRINT_ITEMS) - 1) // 2
@@ -1014,7 +1095,7 @@ class NewFileDialog(tk.Toplevel):
         self.save_label.grid(row=row, column=0, columnspan=2, sticky="w", pady=(8, 0))
         for i, (key, text) in enumerate(self.SAVE_ITEMS):
             self.checks[key] = tk.BooleanVar(value=options[key])
-            button = ttk.Checkbutton(box3, text=text, variable=self.checks[key])
+            button = ttk.Checkbutton(box3, text=tr(text), variable=self.checks[key])
             button.grid(row=row + 1 + i, column=0, columnspan=2, sticky="w", padx=(12, 0), pady=1)
             self.check_buttons[key] = button
 
@@ -1023,8 +1104,8 @@ class NewFileDialog(tk.Toplevel):
         bottom.pack(fill="x", pady=(10, 0))
         self.message = ttk.Label(bottom, foreground="#c0392b")
         self.message.pack(side="left")
-        ttk.Button(bottom, text="Cancel", command=self.destroy).pack(side="right")
-        self.create_button = ttk.Button(bottom, text="Create", command=self.create)
+        ttk.Button(bottom, text=tr("Cancel"), command=self.destroy).pack(side="right")
+        self.create_button = ttk.Button(bottom, text=tr("Create"), command=self.create)
         self.create_button.pack(side="right", padx=4)
 
         self.set_molecule(self.molecule, keep_rows=True, saved_rows=options["scan_vars"])
@@ -1053,13 +1134,14 @@ class NewFileDialog(tk.Toplevel):
                 self.coord_choices[f"{name}  {value:.3f} {unit}"] = (coord, value)
             n = molecule_library.electrons(atoms, molecule["charge"])
             self.molecule_label.configure(
-                text=f"Molecule: {input_builder.molecule_title(molecule)},  {n} electrons, "
-                     f"spin {molecule['spin']}   [{molecule['source']}]")
+                text=tr("Molecule: {title},  {n} electrons, spin {spin}   [{source}]",
+                        title=input_builder.molecule_title(molecule), n=n, spin=molecule["spin"],
+                        source=source_text(molecule["source"])))
             self.example_button.pack(side="right")
             self.scan_note.configure(
-                text="Choose a bond length or angle for each row; Points = 1 means fixed at Start.\n"
-                     "Atoms are numbered from 1 (O1, H2, ...), the same as in the generated input.")
-            self.single_note.configure(text="The coordinates of the chosen molecule are put in the editor.")
+                text=tr("Choose a bond length or angle for each row; Points = 1 means fixed at Start.\n"
+                        "Atoms are numbered from 1 (O1, H2, ...), the same as in the generated input."))
+            self.single_note.configure(text=tr("The coordinates of the chosen molecule are put in the editor."))
             #參考態: 開殼層 -> Unrestricted (CASSCF 用 Restricted open shell); 閉殼層 -> Restricted
             if molecule["spin"]:
                 ref = "RO" if self.method.get() == "CASSCF" else "U"
@@ -1067,28 +1149,29 @@ class NewFileDialog(tk.Toplevel):
                 ref = "R"
             self.reference.set(self.reference_names[ref])
         else:
-            self.molecule_label.configure(text="Molecule: water example (edit it yourself in the editor)")
+            self.molecule_label.configure(text=tr("Molecule: water example (edit it yourself in the editor)"))
             self.example_button.pack_forget()
             self.scan_note.configure(
-                text="Points = 1 means fixed at Start.  Example: water, row 1/2 = O-H bond lengths (Å), "
-                     "row 3 = H-O-H angle (degree).\nThe molecule itself (build_molecule) is written in the editor.")
+                text=tr("Points = 1 means fixed at Start.  Example: water, row 1/2 = O-H bond lengths (Å), "
+                        "row 3 = H-O-H angle (degree).\nThe molecule itself (build_molecule) is written in the editor."))
             self.single_note.configure(
-                text="Write the molecule yourself in the editor (a water molecule is put in as an example).")
+                text=tr("Write the molecule yourself in the editor (a water molecule is put in as an example)."))
 
         labels = list(self.coord_choices)
-        water_rows = ["O-H bond 1", "O-H bond 2", "H-O-H angle"]
+        water_rows = [tr("O-H bond 1"), tr("O-H bond 2"), tr("H-O-H angle")]
+        not_used = tr("(not used)")
         for r, box in enumerate(self.coord_boxes):
-            box.configure(values=["(not used)"] + labels if molecule else [])
+            box.configure(values=[not_used] + labels if molecule else [])
             saved = saved_rows[r] if keep_rows and saved_rows and r < len(saved_rows) else None
             coord = saved[4] if saved and len(saved) > 4 else None
             if not molecule:
                 self.coord_values[r].set(water_rows[r])
             elif keep_rows:
                 match = [k for k, (c, _) in self.coord_choices.items() if c == coord]
-                self.coord_values[r].set(match[0] if match else "(not used)")
+                self.coord_values[r].set(match[0] if match else not_used)
             else:
                 #新的分子: 第一列 = 第一根鍵 (9 點), 其他列不用
-                self.coord_values[r].set(labels[0] if r == 0 and labels else "(not used)")
+                self.coord_values[r].set(labels[0] if r == 0 and labels else not_used)
                 if r == 0 and labels:
                     self.coordinate_chosen(0)
                 else:
@@ -1172,19 +1255,18 @@ class NewFileDialog(tk.Toplevel):
             for name, _, _, points, *_ in self.scan_values():
                 if name and isinstance(points, int) and points > 0:
                     total *= points
-            self.total_label.configure(text=f"Total: {total} points")
-            self.print_label.configure(text="Columns in the scan table "
-                                            "(the energy in Hartree is always included):")
-            self.save_label.configure(text="Save to the output folder "
-                                           "(the scan table <input name>_scan.csv is always saved):")
-            self.check_buttons["save_xyz"].configure(text="Geometry  →  <input name>_scan.xyz  (all scan structures)")
+            self.total_label.configure(text=tr("Total: {n} points", n=total))
+            self.print_label.configure(text=tr("Columns in the scan table (the energy in Hartree is always included):"))
+            self.save_label.configure(text=tr("Save to the output folder "
+                                              "(the scan table <input name>_scan.csv is always saved):"))
+            self.check_buttons["save_xyz"].configure(text=tr("Geometry  →  <input name>_scan.xyz  (all scan structures)"))
         else:
             self.scan_note.pack_forget()
             self.single_note.pack(anchor="w", pady=(6, 0))
             self.total_label.configure(text="")
-            self.print_label.configure(text="Print (the total energy in Hartree is always printed):")
-            self.save_label.configure(text="Save to the output folder:")
-            self.check_buttons["save_xyz"].configure(text="Geometry  →  <input name>.xyz")
+            self.print_label.configure(text=tr("Print (the total energy in Hartree is always printed):"))
+            self.save_label.configure(text=tr("Save to the output folder:"))
+            self.check_buttons["save_xyz"].configure(text=tr("Geometry  →  <input name>.xyz"))
         for key in input_builder.SCAN_ONLY_OFF:          # 掃描時不能用的存檔選項
             self.check_buttons[key].configure(state="disabled" if scan else "normal")
 
@@ -1222,6 +1304,7 @@ def main(settings):
 if __name__ == "__main__":
     settings = {
         "python": "",              # 指定執行計算的 python.exe; 空字串 = 自動找 (一般不用改)
+        "language": "",            # 介面語言: "en" = 英文, "zh" = 中文, 空字串 = 照 Windows 的語言 (之後用介面上的選單換, 會記在設定檔)
         "output_mode": "same",     # 第一次開啟時的輸出位置: "same" = 和輸入檔同一個資料夾, "custom" = 自己指定
         "output_folder": "",       # 第一次開啟時的自訂輸出資料夾 (之後會記在 pyscf_gui_config.json)
         "start_script": "",        # 開啟時先載入的輸入檔; 空字串 = 不載入

@@ -19,6 +19,8 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
+from i18n import language, tr
+
 
 ##############################################################################
 # 第一段  元素的顏色和半徑
@@ -81,12 +83,13 @@ class MoleculeView:
 
         bar = ttk.Frame(self.frame)
         bar.pack(fill="x")
-        self.title_var = tk.StringVar(value="3D preview")
+        self.title_var = tk.StringVar(value=tr("3D preview"))
         ttk.Label(bar, textvariable=self.title_var).pack(side="left")
-        ttk.Button(bar, text="Reset view", command=self.reset_view).pack(side="right")
+        self.reset_button = ttk.Button(bar, text=tr("Reset view"), command=self.reset_view)
+        self.reset_button.pack(side="right")
         self.labels_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(bar, text="Labels", variable=self.labels_var,
-                        command=self.redraw).pack(side="right", padx=6)
+        self.labels_button = ttk.Checkbutton(bar, text=tr("Labels"), variable=self.labels_var, command=self.redraw)
+        self.labels_button.pack(side="right", padx=6)
 
         self.figure = Figure(figsize=(4, 4), facecolor=background)
         self.axes = self.figure.add_subplot(111, projection="3d")
@@ -94,10 +97,20 @@ class MoleculeView:
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.frame)
         self.canvas.get_tk_widget().configure(width=560, height=560)     # 一開始的大小 (之後跟著視窗變)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
-        ttk.Label(self.frame, text="Drag to rotate", foreground="#888888").pack(anchor="e")
+        self.drag_label = ttk.Label(self.frame, text=tr("Drag to rotate"), foreground="#888888")
+        self.drag_label.pack(anchor="e")
 
         self.atoms = None
-        self.clear("No structure yet")
+        self.clear(tr("No structure yet"))
+
+    #換語言: 按鈕的文字重設 (畫面上的分子不動)
+    def retranslate(self):
+        self.reset_button.configure(text=tr("Reset view"))
+        self.labels_button.configure(text=tr("Labels"))
+        self.drag_label.configure(text=tr("Drag to rotate"))
+        if self.atoms is None:
+            self.title_var.set(tr("3D preview"))
+            self.clear(tr("No structure yet"))
 
     #軸、格線、背景都藏起來, 只留分子
     def _prepare_axes(self):
@@ -110,15 +123,17 @@ class MoleculeView:
     def clear(self, message=""):
         self.atoms = None
         ax = self._prepare_axes()
+        #中文要用有中文字的字型 (matplotlib 預設的字型沒有中文)
+        font = {"fontfamily": "Microsoft JhengHei"} if language() == "zh" else {}
         ax.text2D(0.5, 0.5, message, color="#aaaaaa", ha="center", va="center",
-                  transform=ax.transAxes)
+                  transform=ax.transAxes, **font)
         self.canvas.draw_idle()
 
     #atoms: [[元素, x, y, z], ...] (Å)
     def show(self, atoms, title=""):
         keep_view = self.atoms is not None              # 換結構時保留現在的旋轉角度
         self.atoms = atoms
-        self.title_var.set(title or "3D preview")
+        self.title_var.set(title or tr("3D preview"))
         self.redraw(keep_view=keep_view)
 
     def reset_view(self):

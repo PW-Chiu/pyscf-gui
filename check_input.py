@@ -20,11 +20,17 @@
 import contextlib
 import io
 import json
+import os
 import runpy
 import sys
 import traceback
 from collections import Counter
 from pathlib import Path
+
+from i18n import set_language, tr
+
+#GUI 用環境變數 PYSCF_GUI_LANG 告訴這個程式要用哪個語言 ("en" / "zh")
+set_language(os.environ.get("PYSCF_GUI_LANG", "en"))
 
 
 ##############################################################################
@@ -35,7 +41,7 @@ def check_syntax(source, script):
     try:
         compile(source, str(script), "exec")
     except SyntaxError as error:
-        return [{"level": "error", "line": error.lineno, "message": f"Syntax error: {error.msg}"}]
+        return [{"level": "error", "line": error.lineno, "message": tr("Syntax error: {msg}", msg=error.msg)}]
     return []
 
 
@@ -53,13 +59,29 @@ def check_names(source, script):
         from pyflakes import checker
     except ImportError:
         return [{"level": "warning", "line": None,
-                 "message": "pyflakes not installed, name check skipped (pip install pyflakes)"}]
+                 "message": tr("pyflakes not installed, name check skipped (pip install pyflakes)")}]
     found = checker.Checker(ast.parse(source), filename=str(script))
     results = []
     for msg in sorted(found.messages, key=lambda m: m.lineno):
         level = "error" if type(msg).__name__ in ERROR_TYPES else "warning"
-        results.append({"level": level, "line": msg.lineno, "message": msg.message % msg.message_args})
+        results.append({"level": level, "line": msg.lineno, "message": pyflakes_message(msg)})
     return results
+
+
+#pyflakes 常見的訊息翻譯 (其他的照原文)
+PYFLAKES_MESSAGES = {
+    "undefined name %r": ("undefined name {name}", ["name"]),
+    "%r imported but unused": ("{name} imported but unused", ["name"]),
+    "local variable %r is assigned to but never used": ("local variable {name} is assigned to but never used", ["name"]),
+    "redefinition of unused %r from line %r": ("redefinition of unused {name} from line {line}", ["name", "line"]),
+}
+
+
+def pyflakes_message(msg):
+    if msg.message in PYFLAKES_MESSAGES:
+        key, names = PYFLAKES_MESSAGES[msg.message]
+        return tr(key, **{n: repr(a) for n, a in zip(names, msg.message_args)})
+    return msg.message % msg.message_args
 
 
 ##############################################################################
@@ -116,12 +138,12 @@ def check_molecule(script):
 
     if not info:
         return [{"level": "warning", "line": None,
-                 "message": "No molecule was built (no gto.M(...) or mol.build() reached)."}]
+                 "message": tr("No molecule was built (no gto.M(...) or mol.build() reached).")}]
     return [{"level": "ok", "line": None,
-             "message": (f"Molecule OK: {info['formula']}, {info['nelectron']} electrons, "
-                         f"charge {info['charge']}, spin {info['spin']}, basis {info['basis']}, "
-                         f"{info['nao']} basis functions"),
-             "atoms": info["atoms"]}]
+             "message": tr("Molecule OK: {formula}, {nelectron} electrons, charge {charge}, spin {spin}, "
+                           "basis {basis}, {nao} basis functions",
+                           **{k: info[k] for k in ["formula", "nelectron", "charge", "spin", "basis", "nao"]}),
+             "formula": info["formula"], "atoms": info["atoms"]}]
 
 
 ##############################################################################

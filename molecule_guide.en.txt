@@ -1,0 +1,208 @@
+How to write the molecule (part 1 of the input file)
+================================================================
+
+Contents
+    A. Molecules for scans      <- most common, read this first
+    B. A single structure
+    1 ~ 7. Each argument of gto.M(...)
+    Common mistakes
+
+(Input files made by New file have Chinese comments; the code itself is the same.)
+
+
+A. Molecules for scans
+================================================================
+
+A scan changes a bond length or angle step by step and computes the energy of every
+structure. When New file is set to "Scan", part 1 has two pieces:
+
+(1) SCAN: the variables to scan and their ranges
+    SCAN = {
+        "R1": np.linspace(0.8, 1.2, 9),          # R1 from 0.8 to 1.2, 9 points (both ends included)
+        "R2": np.linspace(0.97, 0.97, 1),        # 1 point = fixed at 0.97
+        "THETA": np.linspace(104.5, 104.5, 1),   # fixed at 104.5
+    }
+    - np.linspace(start, end, points) always includes the end point
+      (avoid np.arange(0.8, 1.2, 0.05): it often drops the last point)
+    - When several variables have more than 1 point, every combination is computed:
+      R1 with 9 points and THETA with 7 points -> 9 x 7 = 63 points
+    - For uneven steps, list the values:
+        "THETA": np.array([80, 90, 100, 104.5, 110, 120]),
+
+(2) build_molecule(...): takes one set of values and returns the molecule
+    def build_molecule(R1, R2, THETA):
+        half = np.radians(THETA / 2)
+        return gto.M(
+            atom=[("O", (0.0, 0.0, 0.0)),
+                  ("H", ( R1 * np.sin(half), R1 * np.cos(half), 0.0)),
+                  ("H", (-R2 * np.sin(half), R2 * np.cos(half), 0.0))],
+            basis="cc-pvdz", charge=0, spin=0, symmetry=False, verbose=0,
+        )
+    - The argument names must match the names in SCAN, in the same order
+    - atom is written as [(element, (x, y, z)), ...] with coordinates computed from the variables
+    - The program passes each set of values to build_molecule and computes the energy
+
+For your own molecule, only change how the coordinates in atom are computed. Examples:
+
+Example 1: stretching a diatomic (e.g. the H2 dissociation curve)
+    SCAN = {"R": np.linspace(0.5, 3.0, 26)}
+    def build_molecule(R):
+        return gto.M(atom=[("H", (0, 0, 0)), ("H", (0, 0, R))],
+                     basis="cc-pvdz", verbose=0)
+
+Example 2: symmetric stretch of water (both O-H bonds change together)
+    SCAN = {"R": np.linspace(0.8, 1.2, 9), "THETA": np.linspace(104.5, 104.5, 1)}
+    def build_molecule(R, THETA):
+        half = np.radians(THETA / 2)
+        return gto.M(atom=[("O", (0, 0, 0)),
+                           ("H", ( R * np.sin(half), R * np.cos(half), 0)),
+                           ("H", (-R * np.sin(half), R * np.cos(half), 0))],
+                     basis="cc-pvdz", verbose=0)
+
+Example 3: with a Z-matrix (variables inside the string)
+    SCAN = {"R": np.linspace(0.8, 1.2, 9), "A": np.linspace(90, 120, 7)}
+    def build_molecule(R, A):
+        return gto.M(atom=f"""
+    O
+    H 1 {R}
+    H 1 {R} 2 {A}
+    """, basis="cc-pvdz", verbose=0)
+    - The f before the string replaces {R} with the value of R
+
+Example 4: 3D scan of water (R1, R2 and THETA all change)
+    SCAN = {
+        "R1": np.linspace(0.8, 1.2, 5),
+        "R2": np.linspace(0.8, 1.2, 5),
+        "THETA": np.linspace(90, 120, 5),
+    }
+    -> 5 x 5 x 5 = 125 points; build_molecule as in (2) above
+
+Results:
+    - After each point one line is written to name_scan.csv (comma separated; the first line,
+      starting with #, has the column names)
+    - If you press Stop, the finished points are kept
+    - With Geometry ticked, every structure is saved in name_scan.xyz
+
+
+B. A single structure
+================================================================
+
+A PySCF molecule is made with gto.M(...). The basic form:
+
+    mol = gto.M(
+        atom="""
+    O    0.000000    0.000000    0.000000
+    H    0.754000    0.587000    0.000000
+    H   -0.754000    0.587000    0.000000
+    """,
+        unit="Angstrom",
+        basis="cc-pvdz",
+        charge=0,
+        spin=0,
+    )
+
+Each argument is explained below.
+
+
+1. atom: atoms and coordinates
+----------------------------------------------------------------
+Form 1 (most common): one line per atom, "element  x  y  z"
+    atom="""
+    O    0.000000    0.000000    0.000000
+    H    0.754000    0.587000    0.000000
+    H   -0.754000    0.587000    0.000000
+    """
+    - The element can be a symbol (O, H, Fe) or an atomic number (8, 1, 26)
+    - Numbers are separated by any number of spaces
+
+Form 2: on one line, separated by semicolons
+    atom="O 0 0 0; H 0.754 0.587 0; H -0.754 0.587 0"
+
+Form 3: read an .xyz file (use the full path)
+    atom=r"E:\my_molecules\water.xyz"
+
+Form 4: Z-matrix (bond lengths, angles, dihedrals)
+    atom="""
+    O
+    H 1 0.96
+    H 1 0.96 2 104.5
+    """
+    - Line 2: H bonded to atom 1, bond length 0.96
+    - Line 3: H bonded to atom 1, bond length 0.96, angle 104.5 degrees with atom 2
+    - From atom 4 on, add a dihedral:  element a length b angle c dihedral
+
+Form 5: compute the coordinates in Python (e.g. for scans)
+    import numpy as np
+    R, THETA = 0.97, 104.5
+    half = np.radians(THETA / 2)
+    atom=[("O", (0, 0, 0)),
+          ("H", ( R * np.sin(half), R * np.cos(half), 0)),
+          ("H", (-R * np.sin(half), R * np.cos(half), 0))]
+
+
+2. unit: unit of the coordinates
+----------------------------------------------------------------
+    unit="Angstrom"    Ångström (default; can be left out)
+    unit="Bohr"        atomic units (1 Bohr = 0.529177 Å)
+
+
+3. basis: basis set
+----------------------------------------------------------------
+Common basis sets (small to large; larger is more accurate and slower):
+    "sto-3g"         minimal basis, for tests only
+    "6-31g", "6-31g*", "6-311g**"       Pople family
+    "cc-pvdz", "cc-pvtz", "cc-pvqz"     Dunning family (common for correlated methods)
+    "aug-cc-pvdz"    with diffuse functions (anions, excited states, weak interactions)
+    "def2-svp", "def2-tzvp"             Karlsruhe family (common for DFT; heavy elements)
+
+Different basis sets for different elements:
+    basis={"O": "cc-pvtz", "H": "cc-pvdz"}
+
+Case and hyphens do not matter: "cc-pVDZ" is the same as "ccpvdz".
+
+
+4. charge: total charge
+----------------------------------------------------------------
+    neutral molecule                 charge=0
+    cation (one electron fewer)      charge=1      e.g. H3O+
+    anion (one electron more)        charge=-1     e.g. OH-
+
+
+5. spin: number of unpaired electrons
+----------------------------------------------------------------
+Note: in PySCF, spin = 2S = (number of alpha electrons - number of beta electrons),
+NOT the multiplicity 2S+1!
+
+    multiplicity   spin    examples
+    singlet  (1)   0       H2O, CH4, N2 (ordinary closed-shell molecules)
+    doublet  (2)   1       OH radical, CH3 radical, H atom
+    triplet  (3)   2       O2 ground state, CH2 (triplet)
+    quartet  (4)   3       N atom
+
+Rule: even number of electrons -> even spin; odd number of electrons -> odd spin.
+Otherwise PySCF stops with "Electron number ... and spin ... are not consistent".
+
+When spin is not 0, choose this reference in New file:
+    Unrestricted (UHF / UKS)            ordinary open shell
+    Restricted open shell (ROHF / ROKS)
+
+
+6. symmetry: molecular symmetry
+----------------------------------------------------------------
+    symmetry=False    no symmetry (fewest surprises)
+    symmetry=True     detect the point group; faster, and orbitals are labelled by symmetry
+For scans (the structure keeps changing) use False, or the symmetry changes along the scan.
+
+
+7. verbose: how much output
+----------------------------------------------------------------
+    0 = nothing    3 = main results only    4 = normal (recommended)    9 = all debug output
+
+
+Common mistakes
+----------------------------------------------------------------
+- Unpaired triple quotes """ -> Syntax error
+- Misspelled element (e.g. "Hh") -> the check shows an error
+- Misspelled basis (e.g. "cc-pvdzz") -> BasisNotFoundError
+- spin written as the multiplicity (e.g. spin=1 for water) -> electrons and spin do not match
+- Missing comma after an argument -> Syntax error

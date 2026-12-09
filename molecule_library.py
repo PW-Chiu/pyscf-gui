@@ -31,6 +31,7 @@ import urllib.error
 import numpy as np
 
 from molecule_view import find_bonds
+from i18n import tr
 
 
 ##############################################################################
@@ -494,13 +495,13 @@ def parse_coordinates(text, unit="Angstrom"):
             continue
         if line.lower().startswith("$coord"):              # Turbomole 的座標是 Bohr
             bohr = True
-            notes.append("Turbomole $coord block: read as Bohr.")
+            notes.append(tr("Turbomole $coord block: read as Bohr."))
             continue
         if line.startswith("$"):
             continue
         lines.append((n, line))
     if not lines:
-        raise ValueError("Nothing to read yet.")
+        raise ValueError(tr("Nothing to read yet."))
 
     #xyz 檔: 第一行是原子數, 第二行是註解
     if re.fullmatch(r"\d+", lines[0][1]) and len(lines) >= 2:
@@ -522,13 +523,13 @@ def parse_coordinates(text, unit="Angstrom"):
     if bohr and kind == "Cartesian":
         atoms = [[s, x * BOHR, y * BOHR, z * BOHR] for s, x, y, z in atoms]
     if bohr and kind == "Z-matrix":
-        notes.append("Bond lengths read as Bohr.")
+        notes.append(tr("Bond lengths read as Bohr."))
     if not bohr:
         r = np.array([a[1:] for a in atoms], dtype=float)
         if len(atoms) > 1:
             d = min(np.linalg.norm(r[i] - r[j]) for i in range(len(r)) for j in range(i))
             if d < 0.4:
-                notes.append(f"Two atoms are only {d:.2f} Å apart. Wrong unit?")
+                notes.append(tr("Two atoms are only {d} Å apart. Wrong unit?", d=f"{d:.2f}"))
     return {"atoms": [[s, round(x, 8) + 0.0, round(y, 8) + 0.0, round(z, 8) + 0.0] for s, x, y, z in atoms],
             "kind": kind, "notes": notes}
 
@@ -550,12 +551,12 @@ def _parse_cartesian(lines):
             elif symbol is None and element_of(t):
                 symbol = element_of(t)
             else:
-                raise ValueError(f"Line {n}: cannot read '{t}' in '{line}'.")
+                raise ValueError(tr("Line {n}: cannot read '{token}' in '{line}'.", n=n, token=t, line=line))
         if symbol is None and numbers and numbers[0].is_integer() and 1 <= numbers[0] <= len(SYMBOLS) \
                 and len(numbers) == 4:
             symbol, numbers = SYMBOLS[int(numbers[0]) - 1], numbers[1:]
         if symbol is None:
-            raise ValueError(f"Line {n}: no element in '{line}'.")
+            raise ValueError(tr("Line {n}: no element in '{line}'.", n=n, line=line))
         if len(numbers) == 3:
             xyz = numbers
         elif len(numbers) == 4 and symbol != "X" and numbers[0] == Z[symbol]:
@@ -563,12 +564,12 @@ def _parse_cartesian(lines):
         elif len(numbers) == 6 and all(numbers[k] in (0, 1, -1) for k in (1, 3, 5)):
             xyz = numbers[0::2]
         else:
-            raise ValueError(f"Line {n}: expected 'element x y z', got '{line}'.")
+            raise ValueError(tr("Line {n}: expected 'element x y z', got '{line}'.", n=n, line=line))
         atoms.append([symbol, *xyz])
     if any(a[0] == "X" for a in atoms):
         atoms = [a for a in atoms if a[0] != "X"]
     if not atoms:
-        raise ValueError("No atoms found.")
+        raise ValueError(tr("No atoms found."))
     return atoms
 
 
@@ -600,9 +601,9 @@ def _parse_zmatrix(lines):
         elif token in labels:
             k = labels.index(token) + 1
         else:
-            raise ValueError(f"Line {n}: unknown atom '{token}'.")
+            raise ValueError(tr("Line {n}: unknown atom '{token}'.", n=n, token=token))
         if not 1 <= k < here:
-            raise ValueError(f"Line {n}: atom {token} must be defined on an earlier line.")
+            raise ValueError(tr("Line {n}: atom {token} must be defined on an earlier line.", n=n, token=token))
         return k
 
     def value(token, n):
@@ -612,16 +613,17 @@ def _parse_zmatrix(lines):
             return _to_float(token)
         if name in variables:
             return sign * variables[name]
-        raise ValueError(f"Line {n}: variable '{name}' has no value.")
+        raise ValueError(tr("Line {n}: variable '{name}' has no value.", n=n, name=name))
 
     rows = []
     for here, (n, tokens, line) in enumerate(atom_lines, start=1):
         symbol = element_of(tokens[0])
         if symbol is None:
-            raise ValueError(f"Line {n}: no element in '{line}'.")
+            raise ValueError(tr("Line {n}: no element in '{line}'.", n=n, line=line))
         allowed = {1: [1], 2: [3], 3: [5, 7]}.get(here, [7])      # 第 1 個原子只有元素, 第 2 個 + 鍵長, ...
         if len(tokens) not in allowed:
-            raise ValueError(f"Line {n}: atom {here} needs {allowed[0] - 1} values after the element, got '{line}'.")
+            raise ValueError(tr("Line {n}: atom {here} needs {count} values after the element, got '{line}'.",
+                                n=n, here=here, count=allowed[0] - 1, line=line))
         row = [symbol]
         for k in range(1, len(tokens), 2):
             row.append(ref(tokens[k], n, here))
@@ -629,7 +631,7 @@ def _parse_zmatrix(lines):
         rows.append(tuple(row))
         labels.append(tokens[0])
     if not rows:
-        raise ValueError("No atoms found.")
+        raise ValueError(tr("No atoms found."))
     #zmatrix() 會把座標移到中心; 假原子算完再拿掉
     atoms = zmatrix(rows)
     return [a for a in atoms if a[0] != "X"]

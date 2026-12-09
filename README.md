@@ -21,7 +21,8 @@
 - **自動檢查**：打字停下來就檢查語法、沒定義的變數，並實際建一次分子（電子數和 spin 對不對、基底有沒有），錯誤會標出是第幾行。
 - **3D 預覽**：黑底的球棍模型，滑鼠拖曳旋轉。
 - **進度條**：掃描時顯示算到第幾點、估計還要多久。
-- **中文說明**：App guide（F1）和 Molecule guide 兩份指南。
+- **中英文介面**：按鈕列的「語言」選單可以隨時切換 English / 中文，會記住上次的選擇；第一次開啟時依 Windows 的語言決定。
+- **使用指南**（F1）和**分子教材**，中英文各一份。New file 產生的輸入檔，註解是中文。
 
 | New file | 週期表 | 貼上座標 |
 |---|---|---|
@@ -55,7 +56,7 @@ venv\Scripts\python.exe pyscf_gui.py
 2. 看左下的檢查結果和右邊的 3D 預覽。
 3. 選輸出資料夾，按 **Run**。
 
-詳細的說明在 App 裡按 **App guide**（或 F1），分子和掃描的寫法按 **Molecule guide**。
+詳細的說明在 App 裡按 **使用指南 / App guide**（或 F1），分子和掃描的寫法按 **分子教材 / Molecule guide**。
 
 ## 檔案
 
@@ -67,8 +68,9 @@ venv\Scripts\python.exe pyscf_gui.py
 | `molecule_view.py` | 3D 分子預覽 |
 | `molecule_library.py` | 元素、內建分子庫、PubChem 查詢、讀貼上的座標 |
 | `molecule_picker.py` | 週期表視窗、貼上座標的視窗 |
-| `app_guide.txt` | App 使用指南 |
-| `molecule_guide.txt` | 分子和掃描的寫法 |
+| `i18n.py` | 介面的語言切換和中文翻譯 |
+| `app_guide.txt` / `app_guide.en.txt` | 使用指南（中文 / 英文） |
+| `molecule_guide.txt` / `molecule_guide.en.txt` | 分子和掃描的寫法（中文 / 英文） |
 | `examples/` | 範例輸入檔（`h2o_error.inp` 是故意寫錯的，用來看檢查的效果） |
 
 ## 引用 PySCF

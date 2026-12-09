@@ -33,6 +33,7 @@
 
 
 import molecule_library
+from i18n import tr
 
 
 ##############################################################################
@@ -64,13 +65,13 @@ def check_options(options):
     opt = dict(DEFAULT_OPTIONS)
     opt.update(options)
     if opt["method"] in POST_HF and opt["reference"] == "RO":
-        return f"{opt['method']} needs a Restricted or Unrestricted reference."
+        return tr("{method} needs a Restricted or Unrestricted reference.", method=opt["method"])
     if opt["method"] == "CASSCF" and opt["reference"] == "U":
-        return "CASSCF needs a Restricted or Restricted open shell reference."
+        return tr("CASSCF needs a Restricted or Restricted open shell reference.")
     if opt["method"] == "DFT" and not opt["xc"].strip():
-        return "Choose a DFT functional."
+        return tr("Choose a DFT functional.")
     if opt["method"] == "CASSCF" and (opt["ncas"] < 1 or opt["nelecas"] < 1):
-        return "CASSCF needs at least 1 active orbital and 1 active electron."
+        return tr("CASSCF needs at least 1 active orbital and 1 active electron.")
     if opt["molecule"]:
         problem = check_molecule(opt)
         if problem:
@@ -85,16 +86,19 @@ def check_molecule(opt):
     mol = opt["molecule"]
     n = molecule_library.electrons(mol["atoms"], mol["charge"])
     if n < 1:
-        return f"{mol['name']}: charge {mol['charge']} leaves no electrons."
+        return tr("{name}: charge {charge} leaves no electrons.", name=mol["name"], charge=mol["charge"])
     if mol["spin"] > n or (n - mol["spin"]) % 2:
-        return f"{mol['name']}: {n} electrons cannot have spin = {mol['spin']} (use {n % 2}, {n % 2 + 2}, ...)."
+        return tr("{name}: {n} electrons cannot have spin = {spin} (use {a}, {b}, ...).",
+                  name=mol["name"], n=n, spin=mol["spin"], a=n % 2, b=n % 2 + 2)
     if opt["method"] == "CASSCF":
         if opt["nelecas"] > n:
-            return f"CASSCF: {opt['nelecas']} active electrons, but the molecule has only {n}."
+            return tr("CASSCF: {nelecas} active electrons, but the molecule has only {n}.", nelecas=opt["nelecas"], n=n)
         if opt["nelecas"] > 2 * opt["ncas"]:
-            return f"CASSCF: {opt['ncas']} active orbitals hold at most {2 * opt['ncas']} electrons."
+            return tr("CASSCF: {ncas} active orbitals hold at most {max} electrons.", ncas=opt["ncas"], max=2 * opt["ncas"])
         if (opt["nelecas"] - mol["spin"]) % 2:
-            return f"CASSCF: with spin = {mol['spin']}, the active electrons must be {'odd' if mol['spin'] % 2 else 'even'}."
+            if mol["spin"] % 2:
+                return tr("CASSCF: with spin = {spin}, the number of active electrons must be odd.", spin=mol["spin"])
+            return tr("CASSCF: with spin = {spin}, the number of active electrons must be even.", spin=mol["spin"])
     return None
 
 
@@ -110,25 +114,25 @@ def check_scan_vars(scan_vars, molecule=None):
         if not name:
             continue
         if not name.isidentifier() or keyword.iskeyword(name):
-            return f"'{name}' cannot be a variable name (use letters, digits, _)."
+            return tr("'{name}' cannot be a variable name (use letters, digits, _).", name=name)
         if name in names:
-            return f"Variable name '{name}' is used twice."
+            return tr("Variable name '{name}' is used twice.", name=name)
         names.append(name)
         if not isinstance(points, int) or points < 1:
-            return f"{name}: points must be a whole number >= 1."
+            return tr("{name}: points must be a whole number >= 1.", name=name)
         if not all(isinstance(v, (int, float)) for v in (start, end)):
-            return f"{name}: start and end must be numbers."
+            return tr("{name}: start and end must be numbers.", name=name)
         if molecule:
             if not coord:
-                return f"{name}: choose which bond or angle it is."
+                return tr("{name}: choose which bond or angle it is.", name=name)
             if coord[0] == "bond" and min(start, end) <= 0:
-                return f"{name}: a bond length must be > 0."
+                return tr("{name}: a bond length must be > 0.", name=name)
             if coord[0] == "angle" and not (0 < min(start, end) and max(start, end) <= 180):
-                return f"{name}: an angle must be between 0 and 180 degrees."
+                return tr("{name}: an angle must be between 0 and 180 degrees.", name=name)
     if not names:
-        return "Give at least one scan variable a name."
+        return tr("Give at least one scan variable a name.")
     if all(int(row[3]) == 1 for row in scan_vars if str(row[0]).strip()):
-        return "At least one variable needs more than 1 point."
+        return tr("At least one variable needs more than 1 point.")
     return None
 
 

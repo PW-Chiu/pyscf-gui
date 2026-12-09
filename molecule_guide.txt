@@ -12,7 +12,7 @@ A. 掃描 (scan) 的分子怎麼寫
 ================================================================
 
 掃描 = 讓鍵長或鍵角一點一點改變, 每一個結構都算一次能量。
-New file 選 "Scan" 時, 第一段會分成兩個部分:
+「新檔案」選「掃描」時, 第一段會分成兩個部分:
 
 (1) SCAN: 要掃描的變數和範圍
     SCAN = {
@@ -78,7 +78,7 @@ New file 選 "Scan" 時, 第一段會分成兩個部分:
 結果:
     - 每算完一點, 就在 輸入檔名_scan.csv 寫一行 (逗號分隔, 第一行 # 開頭是欄位名稱)
     - 中途按 Stop 的話, 已經算完的點也會留下來
-    - 有勾 Geometry 的話, 每一點的結構存在 輸入檔名_scan.xyz
+    - 有勾「結構」的話, 每一點的結構存在 輸入檔名_scan.xyz
 
 
 B. 單一結構的寫法
@@ -178,9 +178,9 @@ PySCF 的分子用 gto.M(...) 建立, 最基本的寫法:
 規則: 電子數是偶數 -> spin 要是偶數; 電子數是奇數 -> spin 要是奇數。
 不合的話 PySCF 會報錯 "Electron number ... and spin ... are not consistent"。
 
-spin 不是 0 的時候, New file 的 Reference 要選:
-    Unrestricted (UHF / UKS)            一般開殼層
-    Restricted open shell (ROHF / ROKS)
+spin 不是 0 的時候, 「新檔案」的參考態要選:
+    非限制 (UHF / UKS)            一般開殼層
+    限制開殼層 (ROHF / ROKS)
 
 
 6. symmetry: 分子對稱性

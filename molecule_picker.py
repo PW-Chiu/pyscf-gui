@@ -24,6 +24,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import molecule_library as lib
+from i18n import tr
 from molecule_view import MoleculeView
 
 
@@ -42,6 +43,16 @@ SELECTED_COLOR = "#1f5fbf"            # 選了的元素: 藍底白字
 SPIN_NAMES = {0: "singlet", 1: "doublet", 2: "triplet", 3: "quartet", 4: "quintet", 5: "sextet", 6: "septet"}
 
 
+#座標來源 (分子資料裡存英文) -> 畫面上顯示的文字
+def source_text(source):
+    if source.startswith("PubChem CID "):
+        cid = source.split()[2]
+        return tr("PubChem CID {cid} (3D conformer, optimize first)", cid=cid)
+    if source.startswith("Pasted ") and source.endswith(" coordinates"):
+        return tr("Pasted {kind} coordinates", kind=tr(source[len("Pasted "):-len(" coordinates")]))
+    return tr(source)
+
+
 ##############################################################################
 # 第二段  共用: 電荷和 spin (週期表視窗、貼上座標的視窗都用)
 ##############################################################################
@@ -53,13 +64,13 @@ class ChargeSpinMixin:
     def build_charge_spin(self, parent):
         state = ttk.Frame(parent)
         state.pack(fill="x", pady=(6, 0))
-        ttk.Label(state, text="Charge:").pack(side="left")
+        ttk.Label(state, text=tr("Charge:")).pack(side="left")
         self.charge = tk.StringVar(value="0")
         self.charge_box = ttk.Spinbox(state, from_=-6, to=6, width=4, textvariable=self.charge,
                                       command=self.charge_changed)
         self.charge_box.pack(side="left", padx=(4, 14))
         self.charge_box.bind("<KeyRelease>", lambda e: self.charge_changed())
-        ttk.Label(state, text="Spin (2S):").pack(side="left")
+        ttk.Label(state, text=tr("Spin (2S):")).pack(side="left")
         self.spin = tk.StringVar(value="0")
         self.spin_box = ttk.Spinbox(state, from_=0, to=10, width=4, textvariable=self.spin,
                                     command=self.update_info)
@@ -87,21 +98,21 @@ class ChargeSpinMixin:
         try:
             charge, spin = int(self.charge.get()), int(self.spin.get())
         except ValueError:
-            self.info.configure(text="Charge and spin must be whole numbers.", foreground="#c0392b")
+            self.info.configure(text=tr("Charge and spin must be whole numbers."), foreground="#c0392b")
             self.use_button.configure(state="disabled")
             return
         n = lib.electrons(self.current["atoms"], charge)
         if n < 1 or spin < 0 or spin > n or (n - spin) % 2:
-            self.info.configure(text=f"{n} electrons cannot have spin = {spin}. "
-                                     f"Use {n % 2}, {n % 2 + 2}, ...", foreground="#c0392b")
+            self.info.configure(text=tr("{n} electrons cannot have spin = {spin}. Use {a}, {b}, ...",
+                                        n=n, spin=spin, a=n % 2, b=n % 2 + 2), foreground="#c0392b")
             self.use_button.configure(state="disabled")
             return
-        state = SPIN_NAMES.get(spin, f"{spin + 1}-plet")
-        text = f"{n} electrons, spin = {spin} ({state}, {spin} unpaired)."
+        state = tr(SPIN_NAMES[spin]) if spin in SPIN_NAMES else f"{spin + 1}-plet"
+        text = tr("{n} electrons, spin = {spin} ({state}, {spin} unpaired).", n=n, spin=spin, state=state)
         if spin:
-            text += "  Open shell: the reference will be set to Unrestricted."
+            text += tr("  Open shell: the reference will be set to Unrestricted.")
         if "Built-in" not in self.current["source"] and len(self.current["atoms"]) > 1:
-            text += "\nSpin is guessed from the number of electrons (lowest possible). Check it if unsure."
+            text += tr("\nSpin is guessed from the number of electrons (lowest possible). Check it if unsure.")
         self.info.configure(text=text, foreground="#1f5fbf")
         self.use_button.configure(state="normal")
 
@@ -115,7 +126,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
     def __init__(self, parent, on_pick):
         super().__init__(parent)
         self.on_pick = on_pick
-        self.title("Pick a molecule")
+        self.title(tr("Pick a molecule"))
         self.transient(parent)
         self.counts = {}                 # 選的元素 -> 原子數
         self.items = {}                  # 候選清單的列 id -> 分子 (PubChem 的還沒下載時 atoms = None)
@@ -127,8 +138,8 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         body.pack(fill="both", expand=True)
 
         #週期表
-        ttk.Label(body, text="Click an element to add one atom, right-click to remove one.  "
-                             "Molecules made of the chosen elements are listed below.",
+        ttk.Label(body, text=tr("Click an element to add one atom, right-click to remove one.  "
+                                "Molecules made of the chosen elements are listed below."),
                   foreground="#444444").pack(anchor="w")
         table = ttk.Frame(body)
         table.pack(anchor="w", pady=(6, 0))
@@ -151,7 +162,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         chosen.pack(fill="x", pady=(8, 4))
         self.formula_var = tk.StringVar()
         ttk.Label(chosen, textvariable=self.formula_var, font=("Segoe UI", 13, "bold")).pack(side="left")
-        ttk.Button(chosen, text="Clear", command=self.clear).pack(side="left", padx=(12, 0))
+        ttk.Button(chosen, text=tr("Clear"), command=self.clear).pack(side="left", padx=(12, 0))
         self.hint = tk.StringVar()
         ttk.Label(chosen, textvariable=self.hint, foreground="#666666").pack(side="right")
 
@@ -162,11 +173,11 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         left.pack(side="left", fill="both", expand=True)
         columns = ("formula", "charge", "spin", "source")
         self.tree = ttk.Treeview(left, columns=columns, height=12, selectmode="browse")
-        self.tree.heading("#0", text="Molecule")
+        self.tree.heading("#0", text=tr("Molecule"))
         self.tree.column("#0", width=230)
         for col, text, width in [("formula", "Formula", 80), ("charge", "Charge", 55),
                                  ("spin", "Spin", 45), ("source", "Geometry from", 260)]:
-            self.tree.heading(col, text=text)
+            self.tree.heading(col, text=tr(text))
             self.tree.column(col, width=width, anchor="w")
         scroll = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
@@ -174,7 +185,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         self.tree.bind("<Double-1>", lambda e: self.use())
         search = ttk.Frame(left)
         search.pack(side="bottom", fill="x", pady=(6, 0))
-        self.search_button = ttk.Button(search, text="Search PubChem (internet)", command=self.search_pubchem)
+        self.search_button = ttk.Button(search, text=tr("Search PubChem (internet)"), command=self.search_pubchem)
         self.search_button.pack(side="left")
         self.status = tk.StringVar()
         ttk.Label(search, textvariable=self.status, foreground="#1f5fbf").pack(side="left", padx=8)
@@ -191,8 +202,8 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
 
         bottom = ttk.Frame(body)
         bottom.pack(fill="x", pady=(10, 0))
-        ttk.Button(bottom, text="Cancel", command=self.destroy).pack(side="right")
-        self.use_button = ttk.Button(bottom, text="Use this molecule", command=self.use)
+        ttk.Button(bottom, text=tr("Cancel"), command=self.destroy).pack(side="right")
+        self.use_button = ttk.Button(bottom, text=tr("Use this molecule"), command=self.use)
         self.use_button.pack(side="right", padx=4)
 
         self.refresh()
@@ -224,9 +235,9 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
                              fg="white" if chosen else "black")
         if self.counts:
             n = sum(lib.Z[s] * c for s, c in self.counts.items())
-            self.formula_var.set(f"{lib.formula(self.counts)}    ({n} electrons when neutral)")
+            self.formula_var.set(tr("{formula}    ({n} electrons when neutral)", formula=lib.formula(self.counts), n=n))
         else:
-            self.formula_var.set("Nothing chosen yet (all built-in molecules are listed)")
+            self.formula_var.set(tr("Nothing chosen yet (all built-in molecules are listed)"))
         self.search_id += 1                                   # 還在查的 PubChem 結果不要了
         self.status.set("")
         self.search_button.configure(state="normal" if self.counts else "disabled")
@@ -237,7 +248,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         for mol, exact in found:
             self.add_row(mol, exact)
         if not found:
-            self.status.set("Not in the built-in list. Try Search PubChem.")
+            self.status.set(tr("Not in the built-in list. Try Search PubChem."))
         children = self.tree.get_children()
         if children:
             self.tree.selection_set(children[0])
@@ -249,7 +260,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         spin = mol["spin"] if mol["atoms"] else "?"
         name = ("★ " if exact else "    ") + mol["name"]
         row = self.tree.insert("", "end", text=name, values=(comp, f"{mol['charge']:+d}" if mol["charge"] else "0",
-                                                             spin, mol["source"]))
+                                                             spin, source_text(mol["source"])))
         self.items[row] = mol
         return row
 
@@ -264,10 +275,10 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
             if cid in self.pubchem_atoms:
                 self.pubchem_loaded(selection[0], self.pubchem_atoms[cid])
                 return
-            self.show(None, "Downloading the 3D structure from PubChem ...")
+            self.show(None, tr("Downloading the 3D structure from PubChem ..."))
             self.run_in_background(lambda: lib.pubchem_atoms(cid),
                                    lambda atoms, row=selection[0]: self.pubchem_loaded(row, atoms),
-                                   "PubChem download failed")
+                                   tr("PubChem download failed"))
             return
         self.show(mol)
 
@@ -278,7 +289,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
             return
         self.pubchem_atoms[mol["cid"]] = atoms
         if atoms is None:
-            self.show(None, "PubChem has no 3D structure for this compound (often a salt or a mixture).")
+            self.show(None, tr("PubChem has no 3D structure for this compound (often a salt or a mixture)."))
             return
         mol["atoms"] = atoms
         mol["spin"] = lib.default_spin(atoms, mol["charge"])
@@ -319,7 +330,7 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
         self.search_id += 1
         my_id = self.search_id
         counts = dict(self.counts)
-        self.status.set(f"Searching PubChem for {lib.formula(counts)} ...")
+        self.status.set(tr("Searching PubChem for {formula} ...", formula=lib.formula(counts)))
         self.search_button.configure(state="disabled")
 
         def done(rows):
@@ -331,17 +342,17 @@ class MoleculePicker(ChargeSpinMixin, tk.Toplevel):
                        "spin": 0, "source": f"PubChem CID {r['cid']} (3D conformer, optimize first)",
                        "cid": r["cid"]}
                 self.add_row(mol, False)
-            self.status.set(f"PubChem: {len(rows)} found" if rows else
-                            f"PubChem has nothing with the formula {lib.formula(counts)}.")
+            self.status.set(tr("PubChem: {n} found", n=len(rows)) if rows else
+                            tr("PubChem has nothing with the formula {formula}.", formula=lib.formula(counts)))
 
         self.run_in_background(lambda: lib.pubchem_search(counts), done,
-                               "PubChem search failed (check the internet)")
+                               tr("PubChem search failed (check the internet)"))
 
     #右邊顯示選的分子; mol = None 時顯示 message
     def show(self, mol, message=""):
         self.current = mol
         if mol is None:
-            self.view.clear(message or "No molecule")
+            self.view.clear(message or tr("No molecule"))
             self.info.configure(text=message, foreground="#c0392b")
             self.use_button.configure(state="disabled")
             return
@@ -370,7 +381,7 @@ class PasteCoordinates(ChargeSpinMixin, tk.Toplevel):
     def __init__(self, parent, on_pick):
         super().__init__(parent)
         self.on_pick = on_pick
-        self.title("Paste coordinates")
+        self.title(tr("Paste coordinates"))
         self.transient(parent)
         self.current = None              # 讀得懂時 = 分子, 讀不懂時 = None
         self.kind = ""                   # "Cartesian" 或 "Z-matrix"
@@ -378,7 +389,7 @@ class PasteCoordinates(ChargeSpinMixin, tk.Toplevel):
 
         body = ttk.Frame(self, padding=10)
         body.pack(fill="both", expand=True)
-        ttk.Label(body, justify="left", foreground="#444444", text=(
+        ttk.Label(body, justify="left", foreground="#444444", text=tr(
             "Paste the coordinates of one molecule here (Ctrl+V), for example copied from Avogadro.\n"
             "  Cartesian:  one atom per line, element x y z   (xyz files, GAMESS, MOPAC, Turbomole also work)\n"
             "  Z-matrix:   O  /  H 1 0.96  /  H 1 0.96 2 104.5  /  ...   "
@@ -402,19 +413,19 @@ class PasteCoordinates(ChargeSpinMixin, tk.Toplevel):
         #按鈕、單位、名稱
         tools = ttk.Frame(left)
         tools.pack(fill="x", pady=(6, 0))
-        ttk.Button(tools, text="Paste from clipboard", command=self.paste).pack(side="left")
-        ttk.Button(tools, text="Clear", command=lambda: self.text.delete("1.0", "end")).pack(side="left", padx=4)
-        ttk.Label(tools, text="   Unit:").pack(side="left")
+        ttk.Button(tools, text=tr("Paste from clipboard"), command=self.paste).pack(side="left")
+        ttk.Button(tools, text=tr("Clear"), command=lambda: self.text.delete("1.0", "end")).pack(side="left", padx=4)
+        ttk.Label(tools, text=tr("   Unit:")).pack(side="left")
         self.unit = tk.StringVar(value="Angstrom")
         for value, text in [("Angstrom", "Å"), ("Bohr", "Bohr")]:
             ttk.Radiobutton(tools, text=text, value=value, variable=self.unit,
                             command=self.parse).pack(side="left", padx=(4, 0))
         names = ttk.Frame(left)
         names.pack(fill="x", pady=(6, 0))
-        ttk.Label(names, text="Name:").pack(side="left")
+        ttk.Label(names, text=tr("Name:")).pack(side="left")
         self.name = tk.StringVar()
         ttk.Entry(names, textvariable=self.name, width=30).pack(side="left", padx=4)
-        ttk.Label(names, text="(empty = the formula)", foreground="#666666").pack(side="left")
+        ttk.Label(names, text=tr("(empty = the formula)"), foreground="#666666").pack(side="left")
         self.status = ttk.Label(left, wraplength=520, justify="left")
         self.status.pack(anchor="w", pady=(6, 0))
 
@@ -428,8 +439,8 @@ class PasteCoordinates(ChargeSpinMixin, tk.Toplevel):
 
         bottom = ttk.Frame(body)
         bottom.pack(fill="x", pady=(10, 0))
-        ttk.Button(bottom, text="Cancel", command=self.destroy).pack(side="right")
-        self.use_button = ttk.Button(bottom, text="Use this molecule", command=self.use)
+        ttk.Button(bottom, text=tr("Cancel"), command=self.destroy).pack(side="right")
+        self.use_button = ttk.Button(bottom, text=tr("Use this molecule"), command=self.use)
         self.use_button.pack(side="right", padx=4)
 
         self.parse()
@@ -461,7 +472,7 @@ class PasteCoordinates(ChargeSpinMixin, tk.Toplevel):
         except ValueError as error:
             self.current = None
             empty = not text.strip()
-            self.view.clear("Paste coordinates on the left" if empty else "Cannot read the coordinates")
+            self.view.clear(tr("Paste coordinates on the left") if empty else tr("Cannot read the coordinates"))
             self.status.configure(text="" if empty else str(error), foreground="#c0392b")
             self.info.configure(text="")
             self.use_button.configure(state="disabled")
@@ -476,7 +487,7 @@ class PasteCoordinates(ChargeSpinMixin, tk.Toplevel):
         self.current = {"name": formula, "atoms": atoms, "charge": charge,
                         "spin": lib.default_spin(atoms, charge),
                         "source": f"Pasted {self.kind} coordinates"}
-        text = f"Read as {self.kind}: {len(atoms)} atoms, {formula}."
+        text = tr("Read as {kind}: {n} atoms, {formula}.", kind=tr(self.kind), n=len(atoms), formula=formula)
         if result["notes"]:
             text += "  " + "  ".join(result["notes"])
         self.status.configure(text=text, foreground="#1f7a1f" if not result["notes"] else "#b07000")
