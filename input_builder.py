@@ -21,6 +21,7 @@
 #   save_xyz      結構存成 輸入檔名.xyz                        (掃描時: 所有結構存成 輸入檔名_scan.xyz)
 #   save_molden   軌域存成 輸入檔名.molden (可以用 Jmol / Avogadro 看軌域)   (掃描時不能用)
 #   save_chk      存 checkpoint 檔 輸入檔名.chk (之後可以拿來接著算)          (掃描時不能用)
+#   optimize      先做結構最佳化 (geomeTRIC), 第二段、第三段用最佳化後的結構   (掃描時不能用; 不能配 CCSD(T))
 #
 # 程式分成五段:
 #   第一段  預設選項 + 選項檢查
@@ -53,11 +54,11 @@ DEFAULT_OPTIONS = {
     "energy_ev": False, "energy_kcal": False, "energy_cm": False,
     "orbitals": False, "mulliken": False, "dipole": False, "cas_occ": False,
     "save_energy": False, "save_xyz": False, "save_molden": False, "save_chk": False,
-    "molecule": None,
+    "molecule": None, "optimize": False,
 }
 
 POST_HF = ["MP2", "CCSD", "CCSD(T)"]
-SCAN_ONLY_OFF = ["save_energy", "save_molden", "save_chk"]      # 掃描時不能勾的
+SCAN_ONLY_OFF = ["save_energy", "save_molden", "save_chk", "optimize"]      # 掃描時不能勾的
 
 
 #選項的組合有問題的話回傳說明文字, 沒問題回傳 None
@@ -72,6 +73,9 @@ def check_options(options):
         return tr("Choose a DFT functional.")
     if opt["method"] == "CASSCF" and (opt["ncas"] < 1 or opt["nelecas"] < 1):
         return tr("CASSCF needs at least 1 active orbital and 1 active electron.")
+    #PySCF 的 CCSD(T) 梯度拿去最佳化, 實測停在 CCSD 的最低點 (不是 CCSD(T) 的), 所以不給用
+    if opt["optimize"] and opt["job"] == "single" and opt["method"] == "CCSD(T)":
+        return tr("Geometry optimization cannot use CCSD(T); optimize with CCSD instead.")
     if opt["molecule"]:
         problem = check_molecule(opt)
         if problem:
@@ -235,6 +239,24 @@ def result_part(opt):
     if opt["energy_cm"]:
         lines.append("print(f\"                   = {energy * nist.HARTREE2WAVENUMBER:.4f} cm^-1\")")
 
+    #結構最佳化的結果: 有沒有收斂、最後的座標、鍵長怎麼變
+    if opt["optimize"]:
+        lines += ["", "#結構最佳化的結果",
+                  "print()",
+                  "print(\"Geometry optimization:\", \"converged\" if opt_converged else \"NOT converged (stopped after maxsteps)\")",
+                  "xyz0 = mol_start.atom_coords(unit=\"Angstrom\")",
+                  "xyz = mol.atom_coords(unit=\"Angstrom\")",
+                  "print(\"Optimized geometry (Angstrom):\")",
+                  "for i in range(mol.natm):",
+                  "    print(f\"  {mol.atom_symbol(i):<3} {xyz[i, 0]:12.6f} {xyz[i, 1]:12.6f} {xyz[i, 2]:12.6f}\")",
+                  "print(\"Distances under 2 Angstrom (start -> optimized):\")",
+                  "for i in range(mol.natm):",
+                  "    for j in range(i + 1, mol.natm):",
+                  "        d = np.linalg.norm(xyz[i] - xyz[j])",
+                  "        if d < 2.0:",
+                  "            d0 = np.linalg.norm(xyz0[i] - xyz0[j])",
+                  "            print(f\"  {mol.atom_symbol(i)}{i + 1}-{mol.atom_symbol(j)}{j + 1}   {d0:.6f} -> {d:.6f}\")"]
+
     #軌域能量 (HF / DFT 的軌域); 開殼層非限制時印 alpha 軌域
     if opt["orbitals"]:
         lines += ["", "#軌域能量 (Hartree) 和 HOMO / LUMO"]
@@ -308,7 +330,7 @@ def import_part(opt):
         modules.append("mcscf")
     #只 import 用得到的 (沒用到的 import 檢查時會出現警告)
     saving = any(opt[k] for k in ["save_energy", "save_xyz", "save_molden", "save_chk"])
-    use_np = opt["dipole"] or (opt["cas_occ"] and method == "CASSCF")
+    use_np = opt["dipole"] or (opt["cas_occ"] and method == "CASSCF") or opt["optimize"]
     use_nist = opt["energy_ev"] or opt["energy_cm"] or opt["orbitals"]
     lines = []
     if saving:
@@ -320,6 +342,8 @@ def import_part(opt):
         lines.append("from pyscf.data import nist")
     if opt["save_molden"]:
         lines.append("from pyscf.tools import molden")
+    if opt["optimize"]:
+        lines.append("from pyscf.geomopt import geometric_solver    # 結構最佳化 (需要 pip install geometric)")
     if saving:
         lines += ["", "NAME = Path(__file__).stem      # 輸入檔名 (不含副檔名), 存檔時用"]
     return "\n".join(lines) + "\n"
@@ -339,8 +363,36 @@ def build_input(options):
               "##########\n")
     if opt["molecule"]:
         header = header.replace("第一段 分子 要自己改 (標了 <-- 的地方)", f"第一段 分子 = {molecule_title(opt['molecule'])}")
-    return "\n\n".join([header + import_part(opt), molecule_part(opt),
-                        method_part(opt), result_part(opt)])
+    parts = [header + import_part(opt), molecule_part(opt), method_part(opt), result_part(opt)]
+    if opt["optimize"]:
+        parts[0] = parts[0].replace("# PySCF 輸入檔: ", "# PySCF 輸入檔: 結構最佳化 + ", 1)
+        parts.insert(2, optimize_part(opt))
+    return "\n\n".join(parts)
+
+
+#第 1.5 段 結構最佳化: 用和第二段一樣的方法算梯度; 最佳化完把 mol 換成新的結構, 第二段、第三段都用它
+def optimize_part(opt):
+    ref, xc = opt["reference"], opt["xc"].strip()
+    hf = f"scf.{ref}HF(mol)"
+    expr = {"HF": hf,
+            "DFT": f"dft.{ref}KS(mol).set(xc=\"{xc}\")",
+            "MP2": f"mp.MP2({hf})",
+            "CCSD": f"cc.CCSD({hf})",
+            "CASSCF": f"mcscf.CASSCF({hf}, {opt['ncas']}, {opt['nelecas']})"}[opt["method"]]
+    lines = ["# 第 1.5 段  結構最佳化 (geomeTRIC)",
+             "#從第一段的結構開始, 一直移動原子直到能量最低 (梯度 = 0); 用的方法和第二段一樣",
+             "#最佳化完之後 mol 換成最佳化後的結構, 下面第二段、第三段都用它",
+             "mol_start = mol                     # 起始結構 (第三段比較鍵長用)",
+             f"opt_method = {expr}",
+             "try:",
+             "    opt_converged, mol = geometric_solver.kernel(opt_method, maxsteps=100)   # 最多走 100 步  <--",
+             "except RuntimeError as err:",
+             "    #最佳化的某一步, SCF / 後續方法本身沒收斂 (常見原因: 起始結構差太多、活性空間不合適)",
+             "    if \"not converged\" not in str(err):",
+             "        raise",
+             "    raise SystemExit(\"Geometry optimization stopped: the energy calculation did not converge at one step.\\n\"",
+             "                     \"Try a better starting structure, or (CASSCF) another active space.\")"]
+    return "\n".join(lines) + "\n"
 
 
 ##############################################################################

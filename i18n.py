@@ -196,6 +196,9 @@ ZH = {
     "CASSCF needs a Restricted or Restricted open shell reference.": "CASSCF 需要「限制」或「限制開殼層」參考態。",
     "Choose a DFT functional.": "請選一個 DFT 泛函。",
     "CASSCF needs at least 1 active orbital and 1 active electron.": "CASSCF 至少要 1 個活性軌域和 1 個活性電子。",
+    "Geometry optimization cannot use CCSD(T); optimize with CCSD instead.": "結構最佳化不能用 CCSD(T)，請改用 CCSD 最佳化。",
+    "Optimize the geometry first (energy minimization, needs geomeTRIC)": "先做結構最佳化 (energy minimization，需要 geomeTRIC)",
+    "(geometry optimization needs it: pip install geometric)": "(結構最佳化需要它，請執行 pip install geometric)",
     "{name}: charge {charge} leaves no electrons.": "{name}：電荷 {charge} 會讓分子沒有電子。",
     "{name}: {n} electrons cannot have spin = {spin} (use {a}, {b}, ...).":
         "{name}：{n} 個電子不能是 spin = {spin} (請用 {a}、{b}、...)。",

@@ -15,6 +15,7 @@ An **unofficial** Windows desktop GUI for [PySCF](https://github.com/pyscf/pyscf
   - Methods: HF, DFT, MP2, CCSD, CCSD(T), CASSCF; references R / U / RO
   - Results to print or save: eV / kcal/mol / cm⁻¹, orbital energies, Mulliken charges, dipole moment, CASSCF natural occupations, xyz / molden / chk
   - **Single structure** or **scan** (up to 3 variables; one csv row per point, optional xyz trajectory)
+  - **Geometry optimization** (energy minimization): one tick for a single structure finds the lowest-energy structure with the chosen method (HF, DFT, MP2, CCSD, CASSCF) before computing the results; uses [geomeTRIC](https://github.com/leeping/geomeTRIC)
 - **Pick a molecule from the periodic table**: click elements to list candidate molecules (42 built-in molecules, or a PubChem search). Coordinates, charge and spin are filled in automatically.
 - **Paste coordinates**: paste coordinates copied from Avogadro or other programs. Cartesian and Z-matrix formats both work.
 - **Scan bonds and angles**: once a molecule is chosen, pick the bond length or angle to scan from a menu.
@@ -79,6 +80,10 @@ The calculations are done by PySCF. If you publish results, please cite PySCF:
 
 - Q. Sun *et al.*, "Recent developments in the PySCF program package", *J. Chem. Phys.* **153**, 024109 (2020).
 - Q. Sun *et al.*, "PySCF: the Python-based simulations of chemistry framework", *WIREs Comput. Mol. Sci.* **8**, e1340 (2018).
+
+If you use geometry optimization, please also cite geomeTRIC:
+
+- L.-P. Wang and C. Song, "Geometry optimization made simple with translation and rotation coordinates", *J. Chem. Phys.* **144**, 214108 (2016).
 
 Structures from PubChem come from [PubChem](https://pubchem.ncbi.nlm.nih.gov/) (NCBI).
 

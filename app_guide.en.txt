@@ -6,6 +6,7 @@ Contents
     2. Writing a new calculation (the usual way)
     2a. Picking a molecule from the periodic table
     2b. Pasting coordinates (e.g. from Avogadro)
+    2c. Geometry optimization (energy minimization)
     3. Running an existing input file
     4. Reading the input check
     5. 3D molecule preview
@@ -70,6 +71,7 @@ Step 3  "2. Method": choose the method
           Reference: Restricted for ordinary molecules; Unrestricted or Restricted open shell
           when there are unpaired electrons
           DFT needs a functional; CASSCF needs the numbers of active orbitals and electrons
+          To find the lowest-energy structure first, tick "Optimize the geometry first" (see 2c)
 Step 4  "3. Results": tick what to print or save
 Step 5  Press Create; the input file appears in the editor
 Step 6  Edit the molecule in the first part (the lines marked <--)
@@ -183,6 +185,55 @@ Notes
     - A Z-matrix is converted to Cartesian coordinates in the input file (same structure)
     - The spin is guessed from the number of electrons (the lowest possible);
       change Spin yourself for radicals, triplets, etc.
+
+
+2c. Geometry optimization (energy minimization)
+----------------------------------------------------------------
+Starting from a structure, the atoms are moved until the energy is lowest (the force on every
+atom is 0), giving the equilibrium structure
+
+Setting it up
+    Step 1  Press New file; in "1. Molecule" choose Single structure and pick the molecule
+            (periodic table / paste coordinates / write it yourself)
+    Step 2  In "2. Method" choose the method (e.g. CASSCF with its active orbitals and
+            electrons) and tick "Optimize the geometry first (energy minimization, needs geomeTRIC)"
+    Step 3  Ticking "Geometry → <input name>.xyz" in "3. Results" is a good idea: it saves the
+            optimized structure
+    Step 4  Press Create, then Run
+
+The generated input file
+    - Between part 1 (molecule) and part 2 (method) there is a new "part 1.5" for the optimization
+    - It optimizes with the same method, reference and active space as part 2; afterwards mol is
+      the optimized structure, so parts 2 and 3 (energy, charges, dipole, saved files) all use it
+    - At most 100 steps (maxsteps=100; change the number if needed)
+
+Reading the results
+    - The Output tab shows one line per step, e.g.
+          Step    2 : Displace = ... Grad = ... E (change) = -76.0802567823 ...
+      "Converged! =D" means it converged
+    - At the end:
+          Geometry optimization: converged        (NOT converged = 100 steps were not enough)
+          Optimized geometry (Angstrom):          the optimized coordinates
+          Distances under 2 Angstrom (start -> optimized):   how each bond length changed
+    - The number of steps is not known in advance, so the progress bar moves back and forth
+
+Methods
+    HF, DFT, MP2, CCSD, CASSCF (Restricted, Unrestricted and Restricted open shell)
+    Not CCSD(T): PySCF's CCSD(T) gradient, used for optimization, was found to stop at the
+    CCSD minimum, so it cannot be ticked; optimize with CCSD instead (or optimize with CCSD
+    and then compute a CCSD(T) single-point energy)
+
+Notes
+    - geomeTRIC must be installed (pip install geometric). Without it the input check shows
+      "No module named 'geometric'" and how to install it
+    - Only for single structures (not for scans)
+    - Start from a reasonable structure. With CASSCF the active orbitals can change between
+      structures, and a poor start may end on a different state
+    - If the energy calculation (SCF / CASSCF) fails to converge at one step, the run stops with
+      "Geometry optimization stopped: the energy calculation did not converge at one step."
+      Try a better starting structure or (CASSCF) another active space
+    - Each step recomputes the energy and gradient, so it is much slower than one energy;
+      try a small basis (e.g. sto-3g) first
 
 
 3. Running an existing input file

@@ -15,6 +15,7 @@
   - 方法：HF、DFT、MP2、CCSD、CCSD(T)、CASSCF；參考態 R / U / RO
   - 要印出或存下的結果：eV / kcal/mol / cm⁻¹、軌域能量、Mulliken 電荷、偶極矩、CASSCF 自然軌域佔據數、xyz / molden / chk
   - **單一結構** 或 **掃描**（最多 3 個變數，結果一點一行存成 csv，可以另存所有結構的 xyz）
+  - **結構最佳化**（energy minimization）：單一結構時勾一下，就用選的方法（HF、DFT、MP2、CCSD、CASSCF）先找能量最低的結構，再算結果；用 [geomeTRIC](https://github.com/leeping/geomeTRIC)
 - **週期表選分子**：點元素，列出可能的分子（內建 42 個常用分子，或上網查 PubChem），自動填好座標、電荷和 spin。
 - **貼上座標**：從 Avogadro 等程式複製座標貼上，直角座標和 Z-matrix 都可以。
 - **掃描鍵長 / 鍵角**：選了分子之後，直接從選單選要掃描哪根鍵或哪個鍵角。
@@ -79,6 +80,10 @@ venv\Scripts\python.exe pyscf_gui.py
 
 - Q. Sun *et al.*, "Recent developments in the PySCF program package", *J. Chem. Phys.* **153**, 024109 (2020).
 - Q. Sun *et al.*, "PySCF: the Python-based simulations of chemistry framework", *WIREs Comput. Mol. Sci.* **8**, e1340 (2018).
+
+有用結構最佳化的話，也請引用 geomeTRIC：
+
+- L.-P. Wang and C. Song, "Geometry optimization made simple with translation and rotation coordinates", *J. Chem. Phys.* **144**, 214108 (2016).
 
 PubChem 的結構資料來自 [PubChem](https://pubchem.ncbi.nlm.nih.gov/)（美國 NCBI）。
 

@@ -723,6 +723,9 @@ class PySCFGui:
             self.editor.tag_remove(tag, "1.0", "end")
         self.check_tree.delete(*self.check_tree.get_children())
         self.check_tree.insert("", "end", values=("", tr("Checking input ...")), tags=("info",))
+        #上一個檢查還有等著做的事 (例如按了 Run) 還沒做: 交給這個新的檢查, 不然會被丟掉
+        if then is None and self.check is not None and getattr(self.check, "then", None):
+            then = self.check.then
         self.check = InputCheck(self.python, text, self.settings["check_timeout"])
         self.check.text = text
         self.check.then = then
@@ -750,8 +753,9 @@ class PySCFGui:
             self.set_status("Check: {errors} error(s), {warnings} warning(s).", errors=n_error, warnings=n_warning)
         self.check_tree.insert("", 0, values=("", self.status_var.get()), tags=("error" if n_error else "ok",))
         self.update_preview(check)
-        if check.then:
-            check.then()
+        then, check.then = check.then, None        # 只做一次
+        if then:
+            then()
 
     #3D 預覽: 檢查時建好的第一個分子 (掃描時 = 第一個點)
     #這次沒建成 (有錯誤) 的話, 保留上一次的結構, 標題註明
@@ -1078,11 +1082,18 @@ class NewFileDialog(tk.Toplevel):
         self.nelecas_box = ttk.Spinbox(box2, from_=1, to=30, width=6, textvariable=self.nelecas)
         self.nelecas_box.grid(row=3, column=3, sticky="w", pady=(6, 0), padx=4)
 
+        #結構最佳化 (只有單一結構; 用上面選的方法, 先最佳化再算結果)
+        self.checks = {}
+        self.check_buttons = {}
+        self.checks["optimize"] = tk.BooleanVar(value=options.get("optimize", False))
+        self.check_buttons["optimize"] = ttk.Checkbutton(
+            box2, text=tr("Optimize the geometry first (energy minimization, needs geomeTRIC)"),
+            variable=self.checks["optimize"], command=self.update_state)
+        self.check_buttons["optimize"].grid(row=4, column=0, columnspan=4, sticky="w", pady=(8, 0))
+
         #3. 結果
         box3 = ttk.LabelFrame(body, text=tr(" 3. Results "), padding=8)
         box3.pack(fill="x")
-        self.checks = {}
-        self.check_buttons = {}
         self.print_label = ttk.Label(box3)
         self.print_label.grid(row=0, column=0, columnspan=2, sticky="w")
         for i, (key, text) in enumerate(self.PRINT_ITEMS):

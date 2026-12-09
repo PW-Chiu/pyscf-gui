@@ -133,8 +133,11 @@ def check_molecule(script):
     except SystemExit:
         pass
     except BaseException as error:
-        return [{"level": "error", "line": line_in_script(error.__traceback__, script),
-                 "message": f"{type(error).__name__}: {error}"}]
+        message = f"{type(error).__name__}: {error}"
+        #結構最佳化要用的 geomeTRIC 沒裝: 順便說怎麼裝
+        if isinstance(error, ModuleNotFoundError) and error.name == "geometric":
+            message += "   " + tr("(geometry optimization needs it: pip install geometric)")
+        return [{"level": "error", "line": line_in_script(error.__traceback__, script), "message": message}]
 
     if not info:
         return [{"level": "warning", "line": None,

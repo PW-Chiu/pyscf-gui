@@ -3,3 +3,4 @@ numpy
 matplotlib
 pyflakes
 tkinterdnd2
+geometric
