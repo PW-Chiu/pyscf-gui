@@ -18,7 +18,7 @@
 #   dipole        印偶極矩
 #   cas_occ       印 CASSCF 自然軌域佔據數 (只有 CASSCF)
 #   save_energy   能量存成 輸入檔名_energy.txt                 (掃描時不用: 一定會存 輸入檔名_scan.csv)
-#   save_xyz      結構存成 輸入檔名.xyz                        (掃描時: 所有結構存成 輸入檔名_scan.xyz)
+#   save_xyz      結構存成 輸入檔名.xyz                        (掃描時不用勾: 一定把所有結構存成 輸入檔名_scan.xyz)
 #   save_molden   軌域存成 輸入檔名.molden (可以用 Jmol / Avogadro 看軌域)   (掃描時不能用)
 #   save_chk      存 checkpoint 檔 輸入檔名.chk (之後可以拿來接著算)          (掃描時不能用)
 #   optimize      先做結構最佳化 (geomeTRIC), 第二段、第三段用最佳化後的結構   (掃描時不能用; 不能配 CCSD(T))
@@ -329,7 +329,7 @@ def import_part(opt):
     if method == "CASSCF":
         modules.append("mcscf")
     #只 import 用得到的 (沒用到的 import 檢查時會出現警告)
-    saving = any(opt[k] for k in ["save_energy", "save_xyz", "save_molden", "save_chk"])
+    saving = any(opt[k] for k in ["save_energy", "save_xyz", "save_molden", "save_chk", "optimize"])
     use_np = opt["dipole"] or (opt["cas_occ"] and method == "CASSCF") or opt["optimize"]
     use_nist = opt["energy_ev"] or opt["energy_cm"] or opt["orbitals"]
     lines = []
@@ -384,14 +384,30 @@ def optimize_part(opt):
              "#最佳化完之後 mol 換成最佳化後的結構, 下面第二段、第三段都用它",
              "mol_start = mol                     # 起始結構 (第三段比較鍵長用)",
              f"opt_method = {expr}",
+             "",
+             "#每一步的結構和能量存到 輸入檔名_opt.xyz (多個結構的 xyz 檔; App 的「結果圖」用它做動畫和能量曲線)",
+             "opt_steps = open(f\"{NAME}_opt.xyz\", \"w\")",
+             "def save_step(envs):",
+             "    step, m, energy = envs[\"self\"].cycle, envs[\"mol\"], envs[\"energy\"]",
+             "    grad = np.linalg.norm(envs[\"gradients\"])          # 梯度大小 (Hartree/Bohr); 收斂時接近 0",
+             "    xyz = m.atom_coords(unit=\"Angstrom\")",
+             "    opt_steps.write(f\"{m.natm}\\nstep = {step}, E = {energy:.10f} Hartree, |grad| = {grad:.6f}\\n\")",
+             "    for i in range(m.natm):",
+             "        opt_steps.write(f\"{m.atom_symbol(i):<3} {xyz[i, 0]:14.8f} {xyz[i, 1]:14.8f} {xyz[i, 2]:14.8f}\\n\")",
+             "    opt_steps.flush()",
+             "    print(f\"Optimization step {step}:  E = {energy:.10f} Hartree,  |grad| = {grad:.6f}\", flush=True)",
+             "",
              "try:",
-             "    opt_converged, mol = geometric_solver.kernel(opt_method, maxsteps=100)   # 最多走 100 步  <--",
+             "    opt_converged, mol = geometric_solver.kernel(opt_method, maxsteps=100,   # 最多走 100 步  <--",
+             "                                                 callback=save_step)",
              "except RuntimeError as err:",
              "    #最佳化的某一步, SCF / 後續方法本身沒收斂 (常見原因: 起始結構差太多、活性空間不合適)",
              "    if \"not converged\" not in str(err):",
              "        raise",
              "    raise SystemExit(\"Geometry optimization stopped: the energy calculation did not converge at one step.\\n\"",
-             "                     \"Try a better starting structure, or (CASSCF) another active space.\")"]
+             "                     \"Try a better starting structure, or (CASSCF) another active space.\")",
+             "opt_steps.close()",
+             "print(f\"Saved {NAME}_opt.xyz  (structure of every optimization step)\")"]
     return "\n".join(lines) + "\n"
 
 
@@ -511,9 +527,8 @@ def scan_result_part(opt):
          "",
          "#每算完一點就寫一行到 輸入檔名_scan.csv (逗號分隔, 第一行 # 開頭是欄位名稱)",
          "#中途停掉的話, 已經算完的點也會留下來",
-         "table = open(f\"{NAME}_scan.csv\", \"w\")"]
-    if opt["save_xyz"]:
-        L += ["trajectory = open(f\"{NAME}_scan.xyz\", \"w\")     # 每一點的結構 (多個結構的 xyz 檔)"]
+         "table = open(f\"{NAME}_scan.csv\", \"w\")",
+         "trajectory = open(f\"{NAME}_scan.xyz\", \"w\")     # 每一點的結構 (多個結構的 xyz 檔; App 的「結果圖」用)"]
     L += ["prev = None",
           "for n, values in enumerate(points, start=1):",
           "    mol = build_molecule(*values)",
@@ -556,15 +571,15 @@ def scan_result_part(opt):
           "        table.write(\"# \" + \", \".join(row) + \"\\n\")",
           "    table.write(\", \".join(f\"{v:.10f}\" if isinstance(v, float) else str(v) for v in row.values()) + \"\\n\")",
           "    table.flush()"]
-    if opt["save_xyz"]:
-        L += ["",
-              "    #結構 (Å); 註解行寫變數的值和能量",
-              "    xyz = mol.atom_coords(unit=\"Angstrom\")",
-              "    trajectory.write(f\"{mol.natm}\\n\")",
-              "    trajectory.write(\", \".join(f\"{k} = {v:.6f}\" for k, v in zip(names, values)) + f\", E = {energy:.10f} Hartree\\n\")",
-              "    for i in range(mol.natm):",
-              "        trajectory.write(f\"{mol.atom_symbol(i):<3} {xyz[i, 0]:14.8f} {xyz[i, 1]:14.8f} {xyz[i, 2]:14.8f}\\n\")",
-              "    trajectory.flush()"]
+    #每一點的結構 (掃描時一定存; App 的「結果圖」用它對應能量曲線上的點)
+    L += ["",
+          "    #結構 (Å); 註解行寫變數的值和能量",
+          "    xyz = mol.atom_coords(unit=\"Angstrom\")",
+          "    trajectory.write(f\"{mol.natm}\\n\")",
+          "    trajectory.write(\", \".join(f\"{k} = {v:.6f}\" for k, v in zip(names, values)) + f\", E = {energy:.10f} Hartree\\n\")",
+          "    for i in range(mol.natm):",
+          "        trajectory.write(f\"{mol.atom_symbol(i):<3} {xyz[i, 0]:14.8f} {xyz[i, 1]:14.8f} {xyz[i, 2]:14.8f}\\n\")",
+          "    trajectory.flush()"]
     L += ["",
           "    shown = \", \".join(f\"{k} = {v:.4f}\" for k, v in zip(names, values))",
           "    note = \"\" if result[\"converged\"] else \"   (NOT converged)\"",
@@ -572,9 +587,9 @@ def scan_result_part(opt):
           "    prev = result",
           "",
           "table.close()",
-          "print(f\"Saved {NAME}_scan.csv\")"]
-    if opt["save_xyz"]:
-        L += ["trajectory.close()", "print(f\"Saved {NAME}_scan.xyz\")"]
+          "print(f\"Saved {NAME}_scan.csv\")",
+          "trajectory.close()",
+          "print(f\"Saved {NAME}_scan.xyz\")"]
     return "\n".join(L) + "\n"
 
 

@@ -58,6 +58,7 @@ import input_builder                       # 依照勾選寫出輸入檔 (同一
 from molecule_view import MoleculeView     # 3D 分子預覽 (同一個資料夾的 molecule_view.py)
 import molecule_library                    # 元素、內建分子庫、鍵長 / 鍵角 (molecule_library.py)
 from molecule_picker import MoleculePicker, PasteCoordinates, source_text  # 週期表選分子 / 貼上座標 (molecule_picker.py)
+from result_viewer import has_results, open_results    # 結果圖: 能量曲線 + 結構動畫 (result_viewer.py)
 
 #拖放檔案的套件; 沒有安裝的話介面照樣能用, 只是不能拖放
 try:
@@ -327,6 +328,7 @@ class PySCFGui:
         self.stop_button.pack(side="left", padx=4)
         self._t(ttk.Button(buttons, command=self.start_check), "Check input").pack(side="left")
         self._t(ttk.Button(buttons, command=self.open_output_folder), "Open output folder").pack(side="left", padx=4)
+        self._t(ttk.Button(buttons, command=self.show_results), "Results plot").pack(side="left")
         self._t(ttk.Button(buttons, command=self.save_output), "Save output as...").pack(side="right")
         self._t(ttk.Button(buttons, command=self.clear_output), "Clear output").pack(side="right", padx=4)
         self._t(ttk.Button(buttons, command=self.show_app_guide), "App guide").pack(side="right", padx=(0, 16))
@@ -805,6 +807,17 @@ class PySCFGui:
             return Path(self.output_var.get().strip())
         return self.script_path.parent
 
+    #結果圖: 掃描的能量曲線 / 位能面、結構最佳化每一步的能量; 都可以看對應的結構、播放動畫
+    def show_results(self):
+        if self.script_path is None:
+            messagebox.showinfo("PySCF GUI", tr("Open or write an input file first."))
+            return
+        if self.output_mode.get() == "custom" and self.output_var.get().strip():
+            folder = Path(self.output_var.get().strip())
+        else:
+            folder = self.script_path.parent
+        open_results(self.root, folder, self.script_path.stem)
+
     def open_output_folder(self):
         if self.output_mode.get() == "custom" and self.output_var.get().strip():
             folder = Path(self.output_var.get().strip())
@@ -907,7 +920,11 @@ class PySCFGui:
         else:
             message, tag = tr("Failed (exit code {code}) after {time}.", code=code, time=used), "error"
         calc.close(f"=== {message} ===\n")
-        self._write(self.output_text, f"=== {message} ===\n=== Saved: {calc.out_file} ===\n\n", tag)
+        self._write(self.output_text, f"=== {message} ===\n=== Saved: {calc.out_file} ===\n", tag)
+        if has_results(calc.out_file.parent, calc.out_file.stem):
+            self._write(self.output_text, "=== " + tr("Press Results plot to see the energy curve and the structures.")
+                        + " ===\n", "info")
+        self._write(self.output_text, "\n")
         self.output_text.see("end")
         self.set_status("{message}  Output: {path}", message=message, path=calc.out_file)
         self.run_button.configure(state="normal")
@@ -1085,6 +1102,7 @@ class NewFileDialog(tk.Toplevel):
         #結構最佳化 (只有單一結構; 用上面選的方法, 先最佳化再算結果)
         self.checks = {}
         self.check_buttons = {}
+        self.always_on = tk.BooleanVar(value=True)           # 掃描時「結構」勾選框用 (一定存)
         self.checks["optimize"] = tk.BooleanVar(value=options.get("optimize", False))
         self.check_buttons["optimize"] = ttk.Checkbutton(
             box2, text=tr("Optimize the geometry first (energy minimization, needs geomeTRIC)"),
@@ -1270,7 +1288,7 @@ class NewFileDialog(tk.Toplevel):
             self.print_label.configure(text=tr("Columns in the scan table (the energy in Hartree is always included):"))
             self.save_label.configure(text=tr("Save to the output folder "
                                               "(the scan table <input name>_scan.csv is always saved):"))
-            self.check_buttons["save_xyz"].configure(text=tr("Geometry  →  <input name>_scan.xyz  (all scan structures)"))
+            self.check_buttons["save_xyz"].configure(text=tr("Geometry  →  <input name>_scan.xyz  (all scan structures, always saved)"))
         else:
             self.scan_note.pack_forget()
             self.single_note.pack(anchor="w", pady=(6, 0))
@@ -1278,6 +1296,9 @@ class NewFileDialog(tk.Toplevel):
             self.print_label.configure(text=tr("Print (the total energy in Hartree is always printed):"))
             self.save_label.configure(text=tr("Save to the output folder:"))
             self.check_buttons["save_xyz"].configure(text=tr("Geometry  →  <input name>.xyz"))
+        #掃描時一定存每一點的結構 (結果圖要用): 顯示打勾、不能改; 單一結構時照自己的勾選
+        self.check_buttons["save_xyz"].configure(variable=self.always_on if scan else self.checks["save_xyz"],
+                                                 state="disabled" if scan else "normal")
         for key in input_builder.SCAN_ONLY_OFF:          # 掃描時不能用的存檔選項
             self.check_buttons[key].configure(state="disabled" if scan else "normal")
 

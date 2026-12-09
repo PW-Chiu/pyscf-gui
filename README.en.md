@@ -22,6 +22,7 @@ An **unofficial** Windows desktop GUI for [PySCF](https://github.com/pyscf/pyscf
 - **Automatic checks**: when you stop typing, the input is checked for syntax errors and undefined names, and the molecule is built once (electron count vs. spin, basis set). Errors point to the line.
 - **3D preview**: ball-and-stick model on a black background; drag to rotate.
 - **Progress bar**: for scans, shows the current point and the estimated time left.
+- **Results plot**: energy curve of a scan (a contour plot of the potential energy surface for 2 variables) or the energy of every optimization step. Click a point to see its structure, play the animation (an optimization goes step by step from the starting structure), save as PNG / GIF. Updates live while the calculation runs.
 - **English / Chinese interface**: switch at any time with the Language menu in the button row; the choice is remembered. On the first start the Windows display language decides.
 - **App guide** (F1) and **Molecule guide**, each in English and Chinese. Input files made by New file have Chinese comments.
 
@@ -69,6 +70,7 @@ For details, press **App guide** (or F1) in the app; for how to write molecules 
 | `molecule_view.py` | 3D molecule preview |
 | `molecule_library.py` | Elements, built-in molecules, PubChem search, reading pasted coordinates |
 | `molecule_picker.py` | Periodic table window and paste-coordinates window |
+| `result_viewer.py` | Results plot: energy curves, energy surfaces, structure animations |
 | `i18n.py` | Interface language switching and Chinese translations |
 | `app_guide.en.txt` / `app_guide.txt` | App guide (English / Chinese) |
 | `molecule_guide.en.txt` / `molecule_guide.txt` | How to write molecules and scans (English / Chinese) |

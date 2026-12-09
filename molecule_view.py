@@ -101,6 +101,7 @@ class MoleculeView:
         self.drag_label.pack(anchor="e")
 
         self.atoms = None
+        self.fixed_half = None                        # 動畫時固定畫面範圍 (None = 每個結構自己決定)
         self.clear(tr("No structure yet"))
 
     #換語言: 按鈕的文字重設 (畫面上的分子不動)
@@ -145,39 +146,51 @@ class MoleculeView:
             return
         elev, azim = self.axes.elev, self.axes.azim
         ax = self._prepare_axes()
-        symbols = [element(a[0]) for a in self.atoms]
-        coords = np.array([a[1:4] for a in self.atoms], dtype=float)
-        center = coords.mean(axis=0)
-        coords = coords - center
-
-        #化學鍵: 每一根鍵分成兩半, 各用兩端原子的顏色
-        for i, j in find_bonds(symbols, coords):
-            mid = (coords[i] + coords[j]) / 2
-            for k, end in [(i, coords[i]), (j, coords[j])]:
-                ax.plot(*zip(end, mid), color=COLORS.get(symbols[k], DEFAULT_COLOR),
-                        linewidth=7, solid_capstyle="round")
-
-        #原子: 大小跟共價半徑成正比
-        radii = np.array([COVALENT_RADII.get(s, DEFAULT_RADIUS) for s in symbols])
-        colors = [COLORS.get(s, DEFAULT_COLOR) for s in symbols]
-        ax.scatter(coords[:, 0], coords[:, 1], coords[:, 2], s=(radii * 70) ** 2 / 2,
-                   c=colors, edgecolors="#333333", linewidths=0.5, depthshade=False, alpha=1.0)
-        if self.labels_var.get():
-            for n, (s, xyz) in enumerate(zip(symbols, coords), start=1):
-                ax.text(*xyz, f"  {s}{n}", color="#dddddd", fontsize=9)
-
-        #三個方向用同樣的比例 (不然分子會變形)
-        half = max(np.abs(coords).max(), 0.8) + 0.3
-        ax.set_xlim(-half, half)
-        ax.set_ylim(-half, half)
-        ax.set_zlim(-half, half)
-        try:
-            ax.set_box_aspect((1, 1, 1))
-        except AttributeError:
-            pass
-        ax.dist = 6.5                                     # 相機拉近一點 (預設 10, 分子會太小)
+        draw_molecule(ax, self.atoms, labels=self.labels_var.get(), half=self.fixed_half)
         if keep_view:
             ax.view_init(elev=elev, azim=azim)
         else:
             ax.view_init(elev=20, azim=-60)
         self.canvas.draw_idle()
+
+
+#把分子畫在一個 3D 軸上 (預覽和存動畫都用它)
+#half: 座標範圍 (±half Å); None = 照這個分子的大小. 動畫時用同一個值, 畫面才不會一直縮放
+def draw_molecule(ax, atoms, labels=True, half=None):
+    symbols = [element(a[0]) for a in atoms]
+    coords = np.array([a[1:4] for a in atoms], dtype=float)
+    coords = coords - coords.mean(axis=0)
+
+    #化學鍵: 每一根鍵分成兩半, 各用兩端原子的顏色
+    for i, j in find_bonds(symbols, coords):
+        mid = (coords[i] + coords[j]) / 2
+        for k, end in [(i, coords[i]), (j, coords[j])]:
+            ax.plot(*zip(end, mid), color=COLORS.get(symbols[k], DEFAULT_COLOR),
+                    linewidth=7, solid_capstyle="round")
+
+    #原子: 大小跟共價半徑成正比
+    radii = np.array([COVALENT_RADII.get(s, DEFAULT_RADIUS) for s in symbols])
+    colors = [COLORS.get(s, DEFAULT_COLOR) for s in symbols]
+    ax.scatter(coords[:, 0], coords[:, 1], coords[:, 2], s=(radii * 70) ** 2 / 2,
+               c=colors, edgecolors="#333333", linewidths=0.5, depthshade=False, alpha=1.0)
+    if labels:
+        for n, (s, xyz) in enumerate(zip(symbols, coords), start=1):
+            ax.text(*xyz, f"  {s}{n}", color="#dddddd", fontsize=9)
+
+    #三個方向用同樣的比例 (不然分子會變形)
+    if half is None:
+        half = molecule_size(atoms)
+    ax.set_xlim(-half, half)
+    ax.set_ylim(-half, half)
+    ax.set_zlim(-half, half)
+    try:
+        ax.set_box_aspect((1, 1, 1))
+    except AttributeError:
+        pass
+    ax.dist = 6.5                                     # 相機拉近一點 (預設 10, 分子會太小)
+
+
+#畫面要多大才放得下這個分子 (Å)
+def molecule_size(atoms):
+    coords = np.array([a[1:4] for a in atoms], dtype=float)
+    return max(np.abs(coords - coords.mean(axis=0)).max(), 0.8) + 0.3

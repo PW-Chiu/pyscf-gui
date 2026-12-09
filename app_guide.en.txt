@@ -12,6 +12,7 @@ Contents
     5. 3D molecule preview
     6. While it runs: output and progress bar
     7. When it is done: output files
+    7a. Results plot: energy curves and structure animations
     8. Keyboard shortcuts
     9. FAQ
 
@@ -33,6 +34,7 @@ Button row
     Stop                Stop the calculation
     Check input         Check the input file again
     Open output folder  Open the output folder
+    Results plot        Energy curve / surface with the matching structures as an animation (see 7a)
     Language            Switch the interface language (English / 中文); applied at once and remembered
     App guide           Open this guide (F1)
     Clear output        Clear the Output tab
@@ -289,12 +291,51 @@ All in the output folder, named after the input file:
     name_scan.csv         scan results, one line per point, comma separated,
                           the first line (starting with #) has the column names;
                           last column converged: 1 = converged, 0 = not converged
-    name_scan.xyz         structure of every scan point (if Geometry is ticked)
+    name_scan.xyz         structure of every scan point (always saved for scans; used by Results plot)
+    name_opt.xyz          structure and energy of every optimization step (with "Optimize the
+                          geometry first"; used by Results plot)
     name_energy.txt       energy of a single structure (if ticked)
     name.xyz              geometry of a single structure (if ticked)
     name.molden           orbitals, open with Jmol / Avogadro (if ticked)
     name.chk              checkpoint for restarting later (if ticked)
 Note: running the same input again overwrites these files. Rename the input file to keep them.
+
+
+7a. Results plot: energy curves and structure animations
+----------------------------------------------------------------
+After a scan or a geometry optimization, press Results plot (the output also reminds you)
+
+Left: energy plot
+    Geometry optimization   energy vs step: how the energy drops from the starting structure
+    Scan of 1 variable      energy curve (e.g. energy vs bond length)
+    Scan of 2 variables     contour plot of the potential energy surface (color = energy);
+                            white dots = computed points
+    Scan of 3 or more       energy vs point number
+    - Orange dot = the point whose structure is shown on the right
+    - Red × = point that did not converge (energy not reliable)
+    - "Energy" menu (top right): ΔE (kcal/mol), ΔE (cm⁻¹), ΔE (eV) = relative to the lowest
+      point; E (Hartree) = total energy
+
+Right: the matching structure
+    - Click a point in the plot to see its structure (drag to rotate)
+    - The line at the bottom shows the point / step, variable values, energy, ΔE,
+      and for optimizations the gradient size |grad|
+
+Animation
+    |◀  ◀  Play  ▶  ▶|     first, previous, play / pause, next, last
+    speed (Slow / Normal / Fast), Loop, slider (drag to go through the points by hand)
+    - Geometry optimization: from the starting structure step by step to the optimized one
+    - Scan: in scan order (e.g. a bond getting longer)
+
+Saving
+    Save plot (PNG)...        the energy plot as an image (for papers and reports)
+    Save animation (GIF)...   each frame = energy plot (with the point marked) + structure,
+                              using the current view angle and speed; GIFs work in PowerPoint
+
+Other
+    - It can be opened while the calculation runs: the plot updates after every point / step
+    - If both exist (the same input did a scan and an optimization), the newer one is shown
+    - Old scans without _scan.xyz show only the energy curve, without structures
 
 
 8. Keyboard shortcuts
