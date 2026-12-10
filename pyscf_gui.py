@@ -13,7 +13,7 @@
 #      右邊是 3D 分子預覽 (檢查時建好的分子, 掃描時是第一個點), 滑鼠拖曳可以旋轉
 #   4. 選輸出資料夾: 和輸入檔同一個資料夾, 或自己指定一個資料夾
 #   5. 按 "Run" 開始計算 (有改過會先存檔); 輸出會即時顯示在 Output 分頁,
-#      下面的進度條顯示進度 (掃描時顯示第幾點和剩下的時間); 計算中可以按 "Stop" 中斷
+#      下面左邊是已經花的時間和預估完成的時間, 右邊是進度條 (0 ~ 100%); 計算中可以按 "Stop" 中斷
 #   不知道怎麼用的話: 按 "App guide" (或 F1) 打開使用指南 (app_guide.txt)
 #
 # 執行計算的 Python 會自動找 (要有 pyscf), 不用自己選
@@ -41,7 +41,6 @@
 import json
 import os
 import queue
-import re
 import shutil
 import subprocess
 import sys
@@ -59,6 +58,7 @@ from molecule_view import MoleculeView     # 3D 分子預覽 (同一個資料夾
 import molecule_library                    # 元素、內建分子庫、鍵長 / 鍵角 (molecule_library.py)
 from molecule_picker import MoleculePicker, PasteCoordinates, source_text  # 週期表選分子 / 貼上座標 (molecule_picker.py)
 from result_viewer import has_results, open_results    # 結果圖: 能量曲線 + 結構動畫 (result_viewer.py)
+from progress import ProgressEstimator     # 進度和剩下時間的估計 (progress.py)
 
 #拖放檔案的套件; 沒有安裝的話介面照樣能用, 只是不能拖放
 try:
@@ -72,7 +72,6 @@ CHECK_SCRIPT = HERE / "check_input.py"
 #教材和指南: 中文 xxx.txt, 英文 xxx.en.txt
 GUIDE_FILES = {"zh": HERE / "molecule_guide.txt", "en": HERE / "molecule_guide.en.txt"}       # 分子怎麼寫的教材
 APP_GUIDE_FILES = {"zh": HERE / "app_guide.txt", "en": HERE / "app_guide.en.txt"}             # App 的使用指南
-PROGRESS_LINE = re.compile(r"^\s*\[(\d+)\s*/\s*(\d+)\]")       # 輸出裡的 "[3/9] ..." = 第 3 點, 共 9 點 (進度條用)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)       # 子程序不要跳出黑色視窗
 
 
@@ -147,6 +146,42 @@ def format_seconds(seconds):
     if m > 0:
         return f"{m} m {s:02d} s"
     return f"{s} s"
+
+
+
+#彩色按鈕 (Run 綠色、Stop 紅色); 不能按的時候變灰色, 一眼看得出來現在能不能按
+#ttk 的按鈕在 Windows 上不能改底色, 所以用 tk.Button
+class ColorButton(tk.Button):
+    GRAY = "#c8c8c8"
+
+    def __init__(self, parent, color, pressed_color, **kwargs):
+        self.color, self.pressed_color = color, pressed_color
+        super().__init__(parent, fg="white", activeforeground="white", disabledforeground="#f4f4f4",
+                         font=("Segoe UI", 10, "bold"), relief="flat", bd=0, padx=16, pady=2, **kwargs)
+        self._paint()
+
+    #換 state (可以按 / 不能按) 的時候順便換顏色
+    def configure(self, cnf=None, **kwargs):
+        result = super().configure(cnf, **kwargs)
+        if "state" in kwargs:
+            self._paint()
+        return result
+
+    config = configure
+
+    def _paint(self):
+        on = str(self.cget("state")) != "disabled"
+        super().configure(bg=self.color if on else self.GRAY,
+                          activebackground=self.pressed_color if on else self.GRAY,
+                          cursor="hand2" if on else "arrow")
+
+#現在的時間 + seconds -> 預估完成的時間: 今天就是 "14:05", 不是今天就加上日期 "12/11 09:30"
+def finish_clock(seconds):
+    now = time.time()
+    end = time.localtime(now + seconds)
+    if time.strftime("%Y%m%d", end) == time.strftime("%Y%m%d", time.localtime(now)):
+        return time.strftime("%H:%M", end)
+    return f"{end.tm_mon}/{end.tm_mday} " + time.strftime("%H:%M", end)
 
 
 #讀設定檔; 沒有或壞掉的話回傳空的 dict
@@ -322,9 +357,10 @@ class PySCFGui:
         #按鈕列
         buttons = ttk.Frame(root, padding=(8, 0, 8, 8))
         buttons.pack(fill="x")
-        self.run_button = self._t(ttk.Button(buttons, command=self.run, state="disabled"), "Run")
+        #Run = 綠色, Stop = 紅色 (不能按的時候是灰色)
+        self.run_button = self._t(ColorButton(buttons, "#2e8b57", "#246e45", command=self.run, state="disabled"), "Run")
         self.run_button.pack(side="left")
-        self.stop_button = self._t(ttk.Button(buttons, command=self.stop, state="disabled"), "Stop")
+        self.stop_button = self._t(ColorButton(buttons, "#c0392b", "#9e2f23", command=self.stop, state="disabled"), "Stop")
         self.stop_button.pack(side="left", padx=4)
         self._t(ttk.Button(buttons, command=self.start_check), "Check input").pack(side="left")
         self._t(ttk.Button(buttons, command=self.open_output_folder), "Open output folder").pack(side="left", padx=4)
@@ -381,9 +417,9 @@ class PySCFGui:
         self.output_text.tag_configure("info", foreground="#1f5fbf")
         self.output_text.tag_configure("error", foreground="#c0392b")
 
-        #下方: 狀態列 (左) + 進度 (右)
-        #  掃描: 輸出裡有 "[3/9]" 這種行 -> 進度條顯示第幾點, 並估計剩下的時間
-        #  其他: 不知道還要多久 -> 進度條來回跑, 表示還在算
+        #下方: 狀態列 (左: 已花的時間 + 預估完成時間) + 進度 (右: 現在在算什麼 + 0 ~ 100% 的進度條)
+        #  掃描: 輸出裡有 "[3/9]" 這種行 -> 第幾點, 用每點平均時間估計剩下的時間
+        #  其他: 從每一圈印出的收斂量估計 (見 progress.py)
         status_bar = ttk.Frame(root, padding=(8, 4))
         status_bar.pack(fill="x", side="bottom", before=self.tabs)   # 固定在最下面, 視窗變小時也不會被擠掉
         self.status_var = tk.StringVar()
@@ -880,10 +916,9 @@ class PySCFGui:
         self.tabs.select(1)
         self.run_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
-        self.progress_point = None                     # (第幾點, 總點數, 算完那一點時已經花的秒數)
-        self.progress.configure(mode="indeterminate", value=0)
-        self.progress.start(15)
-        self.set_progress("Calculating ...")
+        self.estimator = ProgressEstimator(self.editor_content())   # 估計進度和剩下的時間
+        self.progress.configure(mode="determinate", value=0)
+        self.set_progress("Starting ...")
         self.poll_output()
 
     #每隔一小段時間, 把 queue 裡的輸出搬到視窗上, 並更新經過時間
@@ -893,9 +928,7 @@ class PySCFGui:
         while not calc.lines.empty():
             new_text.append(calc.lines.get())
         for line in new_text:
-            found = PROGRESS_LINE.match(line)
-            if found:
-                self.progress_point = (int(found.group(1)), int(found.group(2)), calc.elapsed())
+            self.estimator.feed(line, calc.elapsed())
         if new_text:
             at_bottom = self.output_text.yview()[1] >= 0.999
             self._write(self.output_text, "".join(new_text))
@@ -903,7 +936,6 @@ class PySCFGui:
                 self.output_text.see("end")
 
         if calc.is_running() or not calc.lines.empty():
-            self.set_status("Running {name} ...  {time}", name=self.script_path.name, time=format_seconds(calc.elapsed()))
             self.update_progress(calc)
             self.root.after(self.settings["refresh_ms"], self.poll_output)
         else:
@@ -929,31 +961,30 @@ class PySCFGui:
         self.set_status("{message}  Output: {path}", message=message, path=calc.out_file)
         self.run_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
-        self.progress.stop()
         if code == 0 and not calc.stopped_by_user:
-            self.progress.configure(mode="determinate", value=100)
+            self.progress.configure(value=100)
             self.set_progress("Done")
         else:
             #失敗或中斷: 進度停在算到的地方
-            self.progress.configure(mode="determinate",
-                                    value=100 * self.progress_point[0] / self.progress_point[1]
-                                    if self.progress_point else 0)
+            self.progress.configure(value=100 * self.estimator.fraction())
             self.set_progress("Stopped" if calc.stopped_by_user else "Failed")
 
-    #進度條: 有 "[n/N]" 的話顯示第幾點和估計剩下的時間 (用已算完的點的平均時間估計)
+    #進度條 (0 ~ 100%) + 右邊顯示現在在算什麼; 左邊的狀態列顯示已花的時間和預估完成的時間 (幾點幾分)
     def update_progress(self, calc):
-        if self.progress_point is None:
-            return
-        n, total, done_at = self.progress_point
-        if str(self.progress["mode"]) != "determinate":
-            self.progress.stop()
-            self.progress.configure(mode="determinate")
-        self.progress.configure(value=100 * n / max(total, 1))
-        if n >= total:
-            self.set_progress("Point {n} / {total}", n=n, total=total)
-            return
-        left = done_at / n * (total - n) - (calc.elapsed() - done_at)
-        self.set_progress("Point {n} / {total},  about {time} left", n=n, total=total, time=format_seconds(max(left, 0)))
+        est = self.estimator
+        used = calc.elapsed()
+        percent = 100 * est.fraction()
+        self.progress.configure(value=percent)
+        key, kwargs = est.stage_text()
+        self.set_progress("{what}   {percent}%", what=tr(key, **kwargs), percent=f"{percent:.0f}")
+        left = est.seconds_left(used)
+        if left is None:
+            self.set_status("Running {name} ...  elapsed {time}  |  estimated finish: estimating ...",
+                            name=self.script_path.name, time=format_seconds(used))
+        else:
+            self.set_status("Running {name} ...  elapsed {time}  |  estimated finish {clock} (about {left} left)",
+                            name=self.script_path.name, time=format_seconds(used),
+                            clock=finish_clock(left), left=format_seconds(left))
 
     def stop(self):
         if self.calculation:
@@ -1190,7 +1221,8 @@ class NewFileDialog(tk.Toplevel):
         water_rows = [tr("O-H bond 1"), tr("O-H bond 2"), tr("H-O-H angle")]
         not_used = tr("(not used)")
         for r, box in enumerate(self.coord_boxes):
-            box.configure(values=[not_used] + labels if molecule else [])
+            values = [not_used] + labels if molecule else []
+            box.configure(values=values, height=min(max(len(values), 1), 30))   # 選單拉長, 鍵長和鍵角全部看得到, 不用捲
             saved = saved_rows[r] if keep_rows and saved_rows and r < len(saved_rows) else None
             coord = saved[4] if saved and len(saved) > 4 else None
             if not molecule:

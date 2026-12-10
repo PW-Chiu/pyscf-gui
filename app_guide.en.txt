@@ -217,7 +217,8 @@ Reading the results
           Geometry optimization: converged        (NOT converged = 100 steps were not enough)
           Optimized geometry (Angstrom):          the optimized coordinates
           Distances under 2 Angstrom (start -> optimized):   how each bond length changed
-    - The number of steps is not known in advance, so the progress bar moves back and forth
+    - The number of steps is not known in advance: the progress bar is estimated from how far
+      the gradient has dropped toward the convergence limit (see section 6)
 
 Methods
     HF, DFT, MP2, CCSD, CASSCF (Restricted, Unrestricted and Restricted open shell)
@@ -274,10 +275,17 @@ The check runs when you open a file or stop typing for 1.5 s. Results are at the
 6. While it runs: output and progress bar
 ----------------------------------------------------------------
 - The Output tab shows the output as it comes
-- Scan: the progress bar shows the current point, e.g. "Point 3 / 9", and the estimated
-        time left (from the average time per finished point)
-- Single structure: the time cannot be known, so the bar moves back and forth
-- The status bar shows the time used so far
+- Run is green and Stop is red; a button that cannot be pressed now is gray
+- Bottom left: the time used so far and the estimated finish time on the clock
+        (e.g. "estimated finish 14:05 (about 3 m 10 s left)"); "estimating ..." at the start;
+        the date is added when it will not finish today
+- Bottom right: what is being calculated now, and a 0 - 100% progress bar
+  - Scan: the current point, e.g. "Point 3 / 9"; time left from the average time per finished point
+  - Single structure: estimated from the convergence numbers printed each cycle
+    (|g| for SCF, norm(t1,t2) for CCSD, dE for CASSCF), on a log scale from the first cycle to
+    the convergence limit; MP2 and (T) print nothing per cycle, so the bar jumps when they finish
+  - Geometry optimization: estimated from how far the gradient has dropped; the number of steps is not known
+  - Except for scans this is an estimate and can be far off; the bar never moves backward
 - Stop ends the calculation; finished scan points stay in the csv file
 - For a progress bar in your own scan scripts, print one line per finished point:
       print(f"[{n}/{total}] ...")

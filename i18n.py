@@ -115,8 +115,13 @@ ZH = {
     "The input check found errors.\nRun anyway?": "檢查發現錯誤。\n還是要執行嗎？",
     "Cannot create output folder:\n{error}": "無法建立輸出資料夾：\n{error}",
     "Cannot start: {error}": "無法開始：{error}",
-    "Calculating ...": "計算中 ...",
-    "Running {name} ...  {time}": "正在計算 {name} ...  {time}",
+    "Starting ...": "開始計算 ...",
+    "Running {name} ...  elapsed {time}  |  estimated finish: estimating ...":
+        "正在計算 {name} ...  已花 {time}  |  預估完成時間：估計中 ...",
+    "Running {name} ...  elapsed {time}  |  estimated finish {clock} (about {left} left)":
+        "正在計算 {name} ...  已花 {time}  |  預估 {clock} 完成（大約還要 {left}）",
+    "Optimization: starting": "結構最佳化：開始",
+    "Optimization step {n}": "結構最佳化第 {n} 步",
     "Stopped by user after {time}.": "已在 {time} 後手動停止。",
     "Finished in {time}.": "完成，共花 {time}。",
     "Failed (exit code {code}) after {time}.": "失敗 (結束代碼 {code})，花了 {time}。",
@@ -125,7 +130,6 @@ ZH = {
     "Stopped": "已停止",
     "Failed": "失敗",
     "Point {n} / {total}": "第 {n} / {total} 點",
-    "Point {n} / {total},  about {time} left": "第 {n} / {total} 點，大約還要 {time}",
     "Save output": "儲存輸出",
     "A calculation is running. Stop it and quit?": "計算還在進行中。要停止並關閉嗎？",
 
